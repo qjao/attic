@@ -45,7 +45,10 @@ func hashTree(t *testing.T, dir string) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		i, _ := d.Info()
+		i, err := os.Stat(p) // not d.Info: on Windows a folder's time can lag behind there
+		if err != nil {
+			t.Fatal(err)
+		}
 		fmt.Fprintln(h, p, i.Size(), i.ModTime().UnixNano(), i.Mode())
 		if !d.IsDir() {
 			b, _ := os.ReadFile(p)
@@ -141,14 +144,18 @@ func TestRoundTrip(t *testing.T) {
 	run(t, src, "7z", "a", "-mm=LZMA", mk("Lzma Zip Game")+"/a.zip", "Game")
 	run(t, src, "7z", "a", mk("Seven.Game-TAG1X")+"/a.7z", "Game")
 	run(t, src, "7z", "a", "-v2m", mk("Seven Split Game")+"/a.7z", "Game")
-	run(t, src, "tar", "czf", mk("Tar.Game.Windows")+"/a.tar.gz", "Game")
+	run(t, mk("Tar.Game.Windows"), "tar", "czf", "a.tar.gz", "-C", src, "Game") // tar takes C:\ for another computer
 	run(t, src, "cp", "-r", "Game", mk("Folder.Game.v2"))
-	run(t, src, "rar", "a", "-v2m", mk("Rar.Split.Game")+"/a.rar", "Game")
-	run(t, src, "rar", "a", "-s", "-v2m", "-vn", mk("Old.Rar.Game")+"/a.rar", "Game")
+	made := 7
+	if _, err := exec.LookPath("rar"); err == nil {
+		run(t, src, "rar", "a", "-v2m", mk("Rar.Split.Game")+"/a.rar", "Game")
+		run(t, src, "rar", "a", "-s", "-v2m", "-vn", mk("Old.Rar.Game")+"/a.rar", "Game")
+		made = 9
+	}
 	before := hashTree(t, root)
 
 	l := newLibrary(t, root)
-	if len(l.Copies) != 9 {
+	if len(l.Copies) != made {
 		t.Fatalf("found %d releases", len(l.Copies))
 	}
 	for id, c := range l.Copies {
@@ -280,6 +287,8 @@ func TestBadArchives(t *testing.T) {
 }
 
 func TestDiscover(t *testing.T) {
+	defer func(h string) { hostOS = h }(hostOS)
+	hostOS = "linux" // the copy for this system comes first
 	root := t.TempDir()
 	mz := []byte("MZ")
 	write(t, root+"/Some Game [Big Repack]/setup.exe", mz)
