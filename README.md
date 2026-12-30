@@ -1,10 +1,21 @@
 # Attic
 
-A game library for games that live packed away. Attic reads archives, installers, disc images and
-folders where they are, works out what each one is, and unpacks a game to a local drive only while you play it.
+A game library for games that live packed away. Attic reads archives, installers, disc images and folders where they
+are, works out what each one is, and unpacks a game to this computer only while you play it.
 
-Attic never writes to a library folder. The folder for games on this computer is read too: what is installed there
-shows up as playable, next to its copies in the library, with a version comparison. Any folder in either place can be ignored.
+[![Attic in 45 seconds](docs/demo.webp)](docs/demo.mp4)
+
+<sub>Every game, cover and store page in this video is made up. Click it for the full size video.</sub>
+
+## What it does
+
+- Reads zip, 7z, rar, tar, iso, installers and plain folders without unpacking them, also on a network drive.
+- Turns names such as `fern_and_furnace_2.0.1_(64bit)_(60118)` into a title, a version and a system.
+- Unpacks a game when you play it, packs it away when you are done, and keeps the saves and other files you changed.
+- Shows the games on this computer next to their copies on the drive, and tells you when the drive has a newer version.
+- Finds covers and descriptions on Steam, and lets you search GOG, itch.io and the Epic Games Store by hand.
+- Has duplicates, an 18+ list, your own tags and details, ignored folders, and keyboard shortcuts (press `?`).
+- Never writes to a library folder.
 
 ## Run
 
@@ -28,8 +39,8 @@ to make one. It is kept in `github.key` beside the library.
 
 ## Build
 
-Every push to `main` runs `.github/workflows/build.yml`: it tests, builds and starts Attic on Windows, Linux and Mac, and
-publishes a release when all three work. The version is `1.` and the number of the run.
+Every push to `main`, except to this file and `docs`, runs `.github/workflows/build.yml`: it tests, builds and starts
+Attic on Windows, Linux and Mac, and publishes a release when all three work. The version is `1.` and the number of the run.
 
 By hand, without a version and so without updates:
 
