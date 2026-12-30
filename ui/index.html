@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attic</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 8 8 2l7 6v6H1z' fill='%232b5c9e'/%3E%3Cpath d='M4 8h2v6H4zM7 7h1v7H7zM9 9h3v5H9z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div id="bar">
+<header>
+  <h1>Attic</h1>
+  <input id="search" type="search" placeholder="Search games" aria-label="Search games" autocomplete="off">
+  <div id="views" role="group" aria-label="View">
+    <button data-view="spines">Spines</button><button data-view="covers">Covers</button>
+  </div>
+  <select id="sort" aria-label="Sort by">
+    <option value="title">By title</option>
+    <option value="size">Biggest first</option>
+    <option value="last">Last played</option>
+    <option value="added">Newest first</option>
+  </select>
+  <div id="disk"></div>
+  <button id="update" class="main" hidden></button>
+  <button id="rescan" class="quiet">Rescan</button>
+  <button id="settings" class="quiet">Settings</button>
+</header>
+<nav id="filters" aria-label="Filter"></nav>
+</div>
+<div id="notice" role="status"></div>
+<main id="main"></main>
+<aside id="jobs" aria-label="Work in progress"></aside>
+<dialog id="game" tabindex="-1" aria-labelledby="game-title"></dialog>
+<dialog id="ask"></dialog>
+<dialog id="picker" aria-label="Choose a folder"></dialog>
+</body>
+</html>

@@ -1,0 +1,87 @@
+name: Build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  VERSION: 1.${{ github.run_number }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, file: Attic.exe }
+          - { os: ubuntu-latest, file: attic-linux }
+          - { os: macos-latest, file: Attic-mac.zip }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: 0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet . && go test ./...
+      - name: Build for Windows
+        if: runner.os == 'Windows'
+        run: go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$VERSION" -o Attic.exe .
+      - name: Build for Linux
+        if: runner.os == 'Linux'
+        run: go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o attic-linux .
+      - name: Build for Mac, both Apple and Intel processors
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p Attic.app/Contents/MacOS
+          for a in arm64 amd64; do
+            GOARCH=$a go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "$RUNNER_TEMP/$a" .
+          done
+          lipo -create -output Attic.app/Contents/MacOS/attic "$RUNNER_TEMP/arm64" "$RUNNER_TEMP/amd64"
+          sed "s/VERSION/$VERSION/" Info.plist > Attic.app/Contents/Info.plist
+          codesign --force --sign - Attic.app
+          ditto -c -k --keepParent Attic.app Attic-mac.zip
+      - name: Start what was built
+        run: |
+          case $RUNNER_OS in
+            Windows) ./Attic.exe -quiet & ;;
+            Linux) ./attic-linux -quiet & ;;
+            macOS) # opened as a user does, and once more, because a Mac starts an app only once
+              mkdir "$RUNNER_TEMP/mac" && ditto -x -k Attic-mac.zip "$RUNNER_TEMP/mac"
+              open "$RUNNER_TEMP/mac/Attic.app"
+              sleep 5
+              open "$RUNNER_TEMP/mac/Attic.app" ;;
+          esac
+          curl -sS --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8717/api/state | tee state.json
+          grep -q "\"version\":\"$VERSION\"" state.json
+          curl -sS -X POST -H 'X-Attic: 1' -d '{}' http://127.0.0.1:8717/api/quit
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.file }}
+          path: ${{ matrix.file }}
+          retention-days: 1
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: gh release create "v$VERSION" Attic.exe attic-linux Attic-mac.zip --target "$GITHUB_SHA" --title "Attic $VERSION" --notes "$(sed '/^Co-Authored-By:/,$d' <<< "$NOTES")"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NOTES: ${{ github.event.head_commit.message }}

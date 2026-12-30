@@ -1,0 +1,219 @@
+@font-face { font-family: Spine; font-weight: 500; src: url(fonts/barlow-condensed-latin-500-normal.woff2) }
+@font-face { font-family: Spine; font-weight: 600; src: url(fonts/barlow-condensed-latin-600-normal.woff2) }
+@font-face { font-family: Spine; font-weight: 700; src: url(fonts/barlow-condensed-latin-700-normal.woff2) }
+@font-face { font-family: Text; font-weight: 400; src: url(fonts/barlow-latin-400-normal.woff2) }
+@font-face { font-family: Text; font-weight: 600; src: url(fonts/barlow-latin-600-normal.woff2) }
+
+/* Only games carry colour. Everything around them is wall, board and ink. */
+:root {
+  color-scheme: light dark;
+  --wall: light-dark(#e3e7e8, #14181b);
+  --panel: light-dark(#f7f8f8, #1f2529);
+  --field: light-dark(#fff, #14181b);
+  --ink: light-dark(#161b1e, #e7ecee);
+  --muted: light-dark(#56626a, #9aa7ae);
+  --line: light-dark(#c5cdd1, #38424a);
+  --board: light-dark(#fff, #323c43);
+  --under: light-dark(#b4bec3, #0a0c0e);
+  --ready: light-dark(#1b7f45, #58c786);
+  --bad: light-dark(#b02a1e, #ff8a7a);
+  --shelf: 252px;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+html { scroll-padding-top: var(--top, 0px) } /* --top is what stays on screen while you scroll, --bar its part above the letters */
+body { margin: 0; background: var(--wall); color: var(--ink); font: 400 15px/1.45 Text, system-ui, sans-serif; padding-bottom: 96px }
+h1, h2, h3 { font-family: Spine, sans-serif; margin: 0; line-height: 1.1 }
+button, input, select, textarea { font: inherit; color: inherit }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 4px; padding: 6px 12px; white-space: nowrap }
+button:hover:not(:disabled) { border-color: var(--ink) }
+button:disabled { opacity: .5; cursor: default }
+button.main { background: var(--ink); color: var(--wall); border-color: var(--ink); font-weight: 600; padding: 9px 20px }
+button.quiet { background: none; border-color: transparent }
+a { color: inherit; text-underline-offset: 3px }
+button.link { background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 3px; white-space: normal; text-align: left }
+input, select, textarea { background: var(--field); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; min-width: 0 }
+:focus-visible { outline: 3px solid light-dark(#2b5c9e, #8fbcf5); outline-offset: 2px }
+
+#bar { position: sticky; top: 0; z-index: 2; background: var(--wall) }
+header { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 14px 28px 10px }
+header h1 { font-size: 34px; font-weight: 700; margin-right: 8px }
+#search { flex: 0 1 300px }
+#views, .tabs { display: flex }
+#views button, .tabs button { border-radius: 0; margin-left: -1px }
+#views button:first-child, .tabs button:first-child { border-radius: 4px 0 0 4px }
+#views button:last-child, .tabs button:last-child { border-radius: 0 4px 4px 0 }
+#views [aria-pressed=true], .tabs [aria-pressed=true] { background: var(--ink); color: var(--wall); border-color: var(--ink) }
+#disk { margin-left: auto; color: var(--muted); font-size: 14px; text-align: right }
+#filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 22px 6px }
+#filters button { background: none; border-color: transparent; padding: 4px 8px; color: var(--muted) }
+#filters [aria-pressed=true] { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px var(--ink); border-radius: 0 }
+#filters small { font-size: 13px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums }
+#notice:not(:empty) { margin: 6px 28px; padding: 9px 14px; background: var(--panel); border-left: 4px solid var(--ink) }
+
+main { padding: 8px 28px }
+section > h2 { font-size: 22px; font-weight: 600; margin: 18px 0 10px }
+section > h2 small { font: 400 14px Text, sans-serif; color: var(--muted); margin-left: 8px }
+.empty { color: var(--muted); max-width: 60ch; margin: 4px 0 20px }
+
+/* Each row of the wrap is one shelf: the board is painted at the foot of every row. */
+.shelves { display: flex; flex-wrap: wrap; align-items: end; gap: 0 3px; padding: 0 14px;
+  background: repeating-linear-gradient(to bottom, transparent 0 calc(var(--shelf) - 14px), var(--board) calc(var(--shelf) - 14px) calc(var(--shelf) - 5px), var(--under) calc(var(--shelf) - 5px) calc(var(--shelf) - 4px), transparent calc(var(--shelf) - 4px) var(--shelf)) }
+.spine { height: calc(var(--shelf) - 14px); display: flex; align-items: end; margin-bottom: 14px }
+.spine button { width: var(--w); height: var(--h); padding: 0; border: 0; border-radius: 2px 2px 0 0; background: var(--c); color: var(--on);
+  display: flex; flex-direction: column; align-items: center; overflow: hidden; transition: transform .12s ease-out;
+  box-shadow: inset 2px 0 rgb(255 255 255 / .22), inset -3px 0 rgb(0 0 0 / .16) }
+.spine button:hover, .spine button:focus-visible { transform: translateY(-10px) }
+.spine i { align-self: stretch; font: 600 11px/17px Spine, sans-serif; text-align: center; background: rgb(0 0 0 / .32); color: #fff; letter-spacing: .03em }
+.spine b { flex: 1; min-height: 0; writing-mode: vertical-rl; text-orientation: sideways; font: 600 18px/1 Spine, sans-serif; padding: 8px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100% }
+.spine.thin b { font-size: 16px }
+.spine.wide b { white-space: normal; text-wrap: balance; line-height: 1.02; text-align: center }
+.spine s { text-decoration: none; font: 500 11px/18px Spine, sans-serif; white-space: nowrap }
+.spine.off button { filter: grayscale(.8) opacity(.6) }
+.spine.bad button { background-image: repeating-linear-gradient(135deg, transparent 0 7px, rgb(0 0 0 / .18) 7px 10px) }
+
+.spine em, .case em { font: 700 12px/16px Spine, sans-serif; background: #fff; color: #15191b; border-radius: 8px; padding: 0 5px; margin-top: 5px; box-shadow: 0 0 0 1px rgb(0 0 0 / .25) }
+.case .front { position: relative }
+.case em { position: absolute; top: 28px; right: 6px; margin: 0; font-size: 14px; line-height: 20px; border-radius: 10px; padding: 0 8px }
+.out { opacity: 0 }
+[data-key] { scroll-margin: 20px 20px 84px }
+#game:focus { outline: 0 }
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 10px 18px; margin: 18px 0 22px }
+.keys dd { margin: 0 }
+kbd { display: inline-block; min-width: 28px; margin-right: 4px; padding: 1px 7px; border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 4px; background: var(--field); font: inherit; font-size: 14px; text-align: center }
+
+/* The letters stand between the games like the guide boards in a record shop. */
+.first { display: flex; align-items: end; gap: 3px }
+.mark { scroll-margin-top: 12px }
+.shelves .mark { align-self: end; margin-bottom: 14px; width: 30px; height: calc(var(--shelf) - 16px); background: linear-gradient(var(--ink) 0 36px, var(--line) 36px); color: var(--wall); border-radius: 3px 3px 0 0; font: 700 26px/36px Spine, sans-serif; text-align: center;
+  box-shadow: inset 2px 0 rgb(255 255 255 / .22), inset -3px 0 rgb(0 0 0 / .1) }
+.covers .mark { grid-column: 1 / -1; font-size: 26px; font-weight: 700; margin: 6px 0 -6px; border-bottom: 1px solid var(--line); padding-bottom: 4px }
+.letters { position: sticky; top: var(--bar, 0px); z-index: 1; display: flex; flex-wrap: wrap; background: var(--wall); padding: 6px 0; margin-bottom: 6px; box-shadow: 14px 0 var(--wall), -14px 0 var(--wall) } /* covers cast their shadow past the edge */
+.letters button { flex: 0 1 34px; min-width: 24px; padding: 3px 0; border: 0; background: none; font: 600 17px/24px Spine, sans-serif }
+.letters button:hover:not(:disabled) { background: var(--ink); color: var(--wall) }
+.letters button:disabled { opacity: .28 }
+
+.covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 20px 16px; margin-bottom: 26px }
+.ready .covers { grid-template-columns: repeat(auto-fill, 148px) }
+.case { display: flex; flex-direction: column; gap: 6px; min-width: 0 }
+.case .front { padding: 0; border: 0; width: 100%; white-space: normal; transition: transform .12s ease-out; border-radius: 3px; background: none }
+.case .front:hover { transform: translateY(-4px) }
+.cover { position: relative; display: flex; flex-direction: column; aspect-ratio: 2/3; width: 100%; border-radius: 3px; overflow: hidden; background: var(--c); color: var(--on);
+  box-shadow: 0 3px 8px rgb(0 0 0 / .28), inset 4px 0 rgb(255 255 255 / .16) }
+.cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover }
+.cover img.wide { inset: 22px 0 auto; height: auto }
+.cover img:not(.wide, .tall) { visibility: hidden }
+.cover b { margin: auto 12px 14px 16px; font: 700 24px/1.02 Spine, sans-serif; text-align: left; overflow-wrap: break-word }
+.cover i { background: rgb(0 0 0 / .32); color: #fff; font: 600 12px/22px Spine, sans-serif; text-align: left; padding-left: 16px }
+.case .name { font-weight: 600; font-size: 14px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.case .sub { color: var(--muted); font-size: 13px }
+.case .sub.bad-text { color: var(--bad) }
+.case .main { padding: 6px }
+
+dialog { background: var(--panel); color: var(--ink); border: 0; border-radius: 6px; padding: 24px; width: min(560px, calc(100vw - 32px)); box-shadow: 0 20px 60px rgb(0 0 0 / .4); overscroll-behavior: contain }
+dialog::backdrop { background: rgb(10 14 16 / .5); animation: dim .25s }
+@keyframes dim { from { background: rgb(10 14 16 / 0) } }
+#game { margin: 0 0 0 auto; height: 100dvh; max-height: none; width: min(600px, 100vw); border-radius: 0 }
+#game[open] { display: flex; flex-direction: column; gap: 18px }
+.top { display: grid; grid-template-columns: 150px 1fr; gap: 20px }
+.top h2 { font-size: 32px; font-weight: 700; overflow-wrap: break-word }
+.top p { margin: 8px 0 }
+.facts { color: var(--muted) }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.why { color: var(--muted); margin: 0 }
+.close { position: absolute; top: 12px; right: 14px }
+h3 { font-size: 20px; font-weight: 600; margin-bottom: 10px }
+.copy { border-top: 1px solid var(--line); padding: 14px 0 }
+.copy .path { overflow-wrap: anywhere; font-weight: 600 }
+.copy .actions { margin-top: 8px }
+.copy .actions button { padding: 4px 10px; font-size: 14px }
+.bad-text { color: var(--bad) }
+.ready-text { color: var(--ready); font-weight: 600 }
+form { display: grid; gap: 16px }
+label, .field { display: grid; gap: 5px; font-weight: 600 }
+.rows { display: grid; gap: 6px }
+.rows:not(.any) .row:only-child .remove { display: none }
+.more { justify-self: start }
+label small, .field small, .hint { font-weight: 400; color: var(--muted) }
+label.check { grid-template-columns: auto 1fr; align-items: start; column-gap: 10px }
+label.check small { grid-column: 2 }
+.row { display: flex; gap: 8px }
+textarea { resize: vertical; font-weight: 400 }
+.pair { display: grid; grid-template-columns: 110px 1fr; gap: 12px }
+.pics { display: grid; grid-template-columns: 120px 1fr; gap: 16px; align-items: start }
+.pics > :last-child { display: grid; gap: 8px; justify-items: start }
+.pics .check { margin-top: 6px }
+.pic { display: grid; place-items: center; aspect-ratio: 2 / 3; background: var(--wall); border: 1px solid var(--line); border-radius: 3px; overflow: hidden; color: var(--muted); font-size: 14px }
+.pic img { width: 100%; height: 100%; object-fit: contain }
+.about { white-space: pre-line }
+.tags { display: flex; flex-wrap: wrap; gap: 6px }
+.tags button { padding: 1px 9px; font-size: 14px }
+.tabs { margin: 14px 0 4px }
+.results .key { padding: 14px; gap: 10px }
+.results .key .row button { display: block; width: auto; min-height: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--panel) }
+.results .key p { margin: 0 }
+.results .key .row { display: flex; border: 0; padding: 0 }
+.bad-text:empty { display: none }
+.row > :first-child { flex: 1 }
+.welcome { max-width: 600px; margin: 4vh auto; background: var(--panel); padding: 30px; border-radius: 6px }
+.welcome h2 { font-size: 32px; margin-bottom: 8px }
+.list { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 4px; margin: 12px 0 }
+.list button, .list div { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; border-bottom: 1px solid var(--line); background: none; padding: 7px 12px; overflow-wrap: anywhere; white-space: normal }
+.list button:hover { background: var(--wall) }
+.list button > small { display: block; color: var(--muted) }
+
+#menu { position: fixed; inset: auto; margin: 0; padding: 5px; min-width: 250px; max-width: min(440px, calc(100vw - 12px)); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 10px 34px rgb(0 0 0 / .35) }
+#menu button { display: block; width: 100%; border: 0; background: none; border-radius: 3px; padding: 6px 10px; text-align: left; font-weight: 400; white-space: normal }
+#menu button:first-child { font-weight: 600 }
+#menu button:enabled:is(:hover, :focus) { background: var(--ink); color: var(--wall); outline: 0 }
+#menu small { display: block; opacity: .75; overflow-wrap: anywhere }
+#menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px }
+.twin { font-weight: 600 }
+
+.look { border-top: 1px solid var(--line); margin: 12px 0 34px }
+.look .case { display: grid; grid-template-columns: 64px 1fr auto; gap: 4px 16px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line) }
+.look .title { font-weight: 600; font-size: 17px }
+.look .cover b { font-size: 11px; margin: auto 5px 5px 7px }
+.look .cover i { font-size: 8px; line-height: 12px; padding-left: 7px }
+.look .cover img.wide { inset: 12px 0 auto }
+.look .sub { overflow-wrap: anywhere }
+.all, .steam .actions { margin-top: 10px }
+.results > div { display: flex; align-items: center; gap: 12px; padding: 0 12px 0 0 }
+.results button { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: center; min-height: 58px; border: 0 }
+.results a { white-space: nowrap }
+.results img { width: 120px; height: 45px; object-fit: cover; border-radius: 2px; background: var(--line) }
+.results small { display: block; color: var(--muted) }
+
+/* A game on its way between the shelf and the panel. */
+.ghost { position: fixed; margin: 0; padding: 0; border: 0; background: none; overflow: visible; pointer-events: none; transform-origin: 0 0; transform-style: preserve-3d; color: var(--on); will-change: transform }
+.ghost .cover { width: 100%; height: 100%; aspect-ratio: auto }
+.ghost .face { position: absolute; inset: 0; transform: rotateY(90deg); transform-origin: 0 50% }
+.ghost .spine { position: absolute; bottom: 0; margin: 0 }
+.ghost.by-case { display: block; perspective: 900px }
+.ghost .lid { position: absolute; inset: 0; transform-origin: 0 50%; transform-style: preserve-3d }
+.ghost .lid > * { position: absolute; inset: 0; backface-visibility: hidden }
+.ghost .lining { transform: rotateY(180deg); background: #23282c; border-radius: 3px; box-shadow: inset 0 0 0 6px #2f363b }
+.ghost .inside { position: absolute; inset: 0; background: #1b2023; border-radius: 3px; box-shadow: inset 0 0 0 5px #2f363b, 0 10px 30px rgb(0 0 0 / .4); display: grid; place-items: center }
+.ghost .disc { width: 82%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #1b2023 0 9%, #cfd6d9 9.5% 17%, transparent 17.5%), conic-gradient(from 20deg, #eef1f2, color-mix(in srgb, var(--c), #fff 55%), #dfe4e6, color-mix(in srgb, var(--c), #fff 30%), #f4f6f6, color-mix(in srgb, var(--c), #fff 60%), #eef1f2) }
+.landing .top .cover { visibility: hidden }
+
+#jobs { position: fixed; left: 20px; bottom: 16px; display: grid; gap: 8px; width: min(400px, calc(100vw - 40px)); z-index: 2 }
+.job { background: var(--panel); border-radius: 5px; padding: 10px 14px; box-shadow: 0 4px 18px rgb(0 0 0 / .3); display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center }
+.job span { min-width: 0; overflow-wrap: anywhere }
+.job button { padding: 2px 8px; font-size: 13px }
+progress { grid-column: 1 / -1; width: 100%; height: 6px; appearance: none; border: 0; background: var(--line); border-radius: 3px; overflow: hidden }
+progress::-webkit-progress-bar { background: var(--line) }
+progress::-webkit-progress-value { background: var(--ready) }
+progress::-moz-progress-bar { background: var(--ready) }
+
+@media (max-width: 640px), (max-height: 520px) { #bar { position: static } } /* there it would take most of the window */
+@media (max-width: 640px) {
+  header, main { padding-left: 14px; padding-right: 14px }
+  #filters { padding: 0 8px 6px }
+  #disk { margin-left: 0; text-align: left }
+  .top { grid-template-columns: 96px 1fr; gap: 14px }
+  .look .case { grid-template-columns: 64px 1fr }
+  .look .actions { grid-column: 2 }
+  .top h2 { font-size: 26px }
+}
+.still *, .still ::backdrop { transition: none !important; animation: none !important }
