@@ -1,0 +1,42 @@
+name: Try on Windows
+on:
+  push:
+    branches: ["try/**"]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env: { CGO_ENABLED: 0 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: go vet . && go test -count=1 -v -run "TestSaves|TestKeys|TestOnlyKeys|TestStartAsAdmin" .
+        shell: bash
+      - run: go build -ldflags "-H windowsgui" -o Attic.exe .
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $low = "$env:USERPROFILE\AppData\LocalLow\Julian Glander\ART SQOOL"; $key = 'HKCU:\Software\Julian Glander\ART SQOOL'; $data = "$env:RUNNER_TEMP\data"; $pc = "$env:RUNNER_TEMP\Games"
+          mkdir $low, "$pc\Art Sqool", $data | Out-Null
+          Copy-Item $env:ComSpec "$pc\Art Sqool\ArtSqool.exe"
+          Set-Content "$low\gallery é.dat" one -NoNewline; New-Item $key -Force | Out-Null; Set-ItemProperty $key day 1
+          @{ settings = @{ roots = @(); shelf = $pc; steam = $false } } | ConvertTo-Json | Set-Content "$data\library.json"
+          Start-Process ./Attic.exe "-stay -quiet -data `"$data`""
+          $u = 'http://127.0.0.1:8717/api'; function Post($a, $b) { Invoke-RestMethod "$u/$a" -Method Post -Headers @{ 'X-Attic' = '1' } -ContentType application/json -Body ($b | ConvertTo-Json) }
+          foreach ($i in 1..40) { Start-Sleep 1; try { $s = Invoke-RestMethod "$u/state" } catch { continue }; $g = $s.games | ? title -like '*sqool*'; if ($i -eq 3) { Post scan @{} | Out-Null }; if ($g.saves) { break } }
+          "after $i s: $($g.title) $($g.saves | ConvertTo-Json -Compress) to $($s.settings.backups)"
+          $id = $g.copies[0].id
+          (Invoke-RestMethod "$u/saves?id=$id") | ConvertTo-Json -Depth 5
+          Post backup @{ ids = @($id) } | ConvertTo-Json -Compress
+          Post backup @{ ids = @($id) } | ConvertTo-Json -Compress
+          $b = (Invoke-RestMethod "$u/saves?id=$id").backups[0].name; Get-ChildItem -Recurse -Name $s.settings.backups
+          Set-Content "$low\gallery é.dat" two; Set-Content "$low\new.dat" three; Set-ItemProperty $key day 2; Start-Sleep 2
+          Post putback @{ id = $id; name = $b } | Out-Null
+          "file: $(Get-Content "$low\gallery é.dat"), newer file there: $(Test-Path "$low\new.dat"), registry: $((Get-ItemProperty $key).day), backups: $((Invoke-RestMethod "$u/saves?id=$id").backups.Count)"
+          Post opensaves @{ id = $id; dir = $low } | Out-Null; Start-Sleep 2
+          "windows: " + (((New-Object -ComObject Shell.Application).Windows() | % { $_.LocationURL }) -join ' ')
+          Post quit @{} | Out-Null; "quit answered"
+          Get-Content "$data\*.log" -ErrorAction SilentlyContinue
