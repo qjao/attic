@@ -15,8 +15,10 @@ jobs:
         with: { go-version-file: go.mod }
       - run: go vet . && go test -count=1 -v -run "TestSaves|TestKeys|TestOnlyKeys|TestStartAsAdmin" .
         shell: bash
-      - run: go build -ldflags "-H windowsgui" -o Attic.exe .
-      - shell: pwsh
+      - if: always()
+        run: go build -ldflags "-H windowsgui" -o Attic.exe .
+      - if: always()
+        shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $low = "$env:USERPROFILE\AppData\LocalLow\Julian Glander\ART SQOOL"; $key = 'HKCU:\Software\Julian Glander\ART SQOOL'; $data = "$env:RUNNER_TEMP\data"; $pc = "$env:RUNNER_TEMP\Games"

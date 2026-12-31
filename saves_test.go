@@ -113,8 +113,8 @@ func TestSaves(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, p := range x["places"].([]SavePlace) {
-			rel := strings.NewReplacer(low, "low", docs, "docs", pc, "pc").Replace(p.Dir)
-			got += fmt.Sprint(filepath.ToSlash(rel), " ", p.Count, "; ")
+			rel := strings.NewReplacer(filepath.ToSlash(low), "low", filepath.ToSlash(docs), "docs", filepath.ToSlash(pc), "pc").Replace(filepath.ToSlash(p.Dir))
+			got += fmt.Sprint(rel, " ", p.Count, "; ")
 		}
 		n := 0
 		if g.Saves != nil {
