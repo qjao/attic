@@ -22,10 +22,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $low = "$env:USERPROFILE\AppData\LocalLow\Julian Glander\ART SQOOL"; $key = 'HKCU:\Software\Julian Glander\ART SQOOL'; $data = "$env:RUNNER_TEMP\data"; $pc = "$env:RUNNER_TEMP\Games"
-          mkdir $low, "$pc\Art Sqool", $data | Out-Null
+          mkdir $low, "$pc\Art Sqool", $data, "$env:RUNNER_TEMP\Drive" | Out-Null
           Copy-Item $env:ComSpec "$pc\Art Sqool\ArtSqool.exe"
           Set-Content "$low\gallery é.dat" one -NoNewline; New-Item $key -Force | Out-Null; Set-ItemProperty $key day 1
-          @{ settings = @{ roots = @(); shelf = $pc; steam = $false } } | ConvertTo-Json | Set-Content "$data\library.json"
+          @{ settings = @{ roots = @("$env:RUNNER_TEMP\Drive"); shelf = $pc; steam = $false } } | ConvertTo-Json | Set-Content "$data\library.json"
           Start-Process ./Attic.exe "-stay -quiet -data `"$data`""
           $u = 'http://127.0.0.1:8717/api'; function Post($a, $b) { Invoke-RestMethod "$u/$a" -Method Post -Headers @{ 'X-Attic' = '1' } -ContentType application/json -Body ($b | ConvertTo-Json) }
           foreach ($i in 1..40) { Start-Sleep 1; try { $s = Invoke-RestMethod "$u/state" } catch { continue }; $g = $s.games | ? title -like '*sqool*'; if ($i -eq 3) { Post scan @{} | Out-Null }; if ($g.saves) { break } }
