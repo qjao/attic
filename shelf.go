@@ -475,7 +475,7 @@ func (l *Library) saveCapsule(j *Job, c Copy, changed []Change) (string, error) 
 	}
 	z := zip.NewWriter(f)
 	for _, ch := range changed {
-		if err = addToZip(z, c.Dir, ch.Path); err != nil {
+		if err = addToZip(z, filepath.Join(c.Dir, filepath.FromSlash(ch.Path)), ch.Path); err != nil {
 			break
 		}
 	}
@@ -506,8 +506,8 @@ func (l *Library) saveCapsule(j *Job, c Copy, changed []Change) (string, error) 
 	return out, nil
 }
 
-func addToZip(z *zip.Writer, dir, name string) error {
-	f, err := os.Open(filepath.Join(dir, filepath.FromSlash(name)))
+func addToZip(z *zip.Writer, file, name string) error {
+	f, err := os.Open(file)
 	if err != nil {
 		return err
 	}

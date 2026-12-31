@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"encoding/base64"
 	"encoding/json"
@@ -89,6 +90,11 @@ func main() {
 	go l.startScan()
 	go clearOld()
 	go func() {
+		for range l.saveWake {
+			l.findSaves()
+		}
+	}()
+	go func() {
 		for {
 			if err := l.lookForUpdate(); err != nil {
 				log.Print("update: ", err)
@@ -98,7 +104,12 @@ func main() {
 	}()
 
 	s := &server{l: l, addr: addr, hello: hello(), quit: make(chan bool, 1)}
-	go func() { log.Fatal(http.Serve(ln, s.routes())) }()
+	web := &http.Server{Handler: s.routes()}
+	go func() {
+		if err := web.Serve(ln); err != http.ErrServerClosed {
+			log.Fatal(err)
+		}
+	}()
 	if !*stay && !*silent {
 		if err := openWindow(url); err != nil {
 			log.Print(err)
@@ -117,7 +128,10 @@ func main() {
 		if err := l.save(); err != nil {
 			log.Print("save: ", err)
 		}
-		if leave {
+		if leave { // the one who asked gets an answer first
+			wait, done := context.WithTimeout(context.Background(), time.Second)
+			defer done()
+			web.Shutdown(wait)
 			return
 		}
 		if s.asked.Swap(false) || *stay || l.busy() {
@@ -152,7 +166,7 @@ func (l *Library) working() bool {
 }
 
 func (l *Library) occupied() bool {
-	return len(l.running) > 0 || slices.ContainsFunc(l.jobs, func(j *Job) bool { return j.State != "failed" })
+	return len(l.running) > 0 || l.saving.Active || slices.ContainsFunc(l.jobs, func(j *Job) bool { return j.State != "failed" })
 }
 
 type server struct {
@@ -171,6 +185,14 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("GET /api/state", s.state)
 	m.HandleFunc("GET /api/browse", s.browse)
 	m.HandleFunc("GET /api/changes", s.changes)
+	m.HandleFunc("GET /api/saves", func(w http.ResponseWriter, r *http.Request) {
+		out, err := s.l.savesOf(r.URL.Query().Get("id"))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		reply(w, 200, out)
+	})
 	m.HandleFunc("GET /api/find", func(w http.ResponseWriter, r *http.Request) {
 		store := r.URL.Query().Get("store")
 		items, used, err := s.l.find(store, r.URL.Query().Get("q"))
@@ -224,9 +246,12 @@ type Game struct {
 	Added   int64      `json:"added"`
 	Adult   bool       `json:"adult,omitempty"`
 	Own     *Own       `json:"own,omitempty"`
-	ownBy   string     // the copy that Own is from
-	said    bool       // the user decided whether it is an adult game
-	named   string     // by the user, which beats the name on Steam
+	Saves   *SaveInfo  `json:"saves,omitempty"`
+	marks   *SaveMarks
+	ownBy   string // the copy that Own is from
+	marksBy string
+	said    bool   // the user decided whether it is an adult game
+	named   string // by the user, which beats the name on Steam
 }
 
 type CopyView struct {
@@ -281,6 +306,12 @@ func (l *Library) games() []*Game {
 		}
 		if c.Own != nil && (g.Own == nil || c.ID < g.ownBy) {
 			g.Own, g.ownBy = c.Own, c.ID
+		}
+		if g.Saves == nil {
+			g.Saves = l.saves[c.ID]
+		}
+		if c.Saves != nil && (g.marks == nil || c.ID < g.marksBy) {
+			g.marks, g.marksBy = c.Saves, c.ID
 		}
 		if c.Adult != nil {
 			g.Adult, g.said = g.Adult || *c.Adult, true
@@ -364,7 +395,7 @@ func (s *server) state(w http.ResponseWriter, r *http.Request) {
 			scan.Note, scan.For = filepath.Base(p), s
 		}
 	}
-	out := map[string]any{"rev": l.rev, "scan": scan, "covers": l.covers, "jobs": append([]*Job{}, l.jobs...), "version": version, "update": l.update}
+	out := map[string]any{"rev": l.rev, "scan": scan, "covers": l.covers, "saving": l.saving, "jobs": append([]*Job{}, l.jobs...), "version": version, "update": l.update}
 	if rev, _ := strconv.ParseInt(r.URL.Query().Get("rev"), 10, 64); rev != l.rev {
 		free, _ := freeSpace(l.Settings.Shelf)
 		out["games"], out["settings"], out["free"], out["host"] = l.games(), l.Settings, free, hostOS
@@ -449,6 +480,9 @@ type request struct {
 	Own      *Own   // the user's own details
 	Picture  string // for Own: a new cover, as a data address
 	What     string
+	IDs      []string // for backup
+	Dir      string   // with saves
+	Name     string   // of a backup
 	Settings *Settings
 }
 
@@ -501,12 +535,29 @@ func (s *server) act(w http.ResponseWriter, r *http.Request) {
 		l.mu.Unlock()
 	case "edit":
 		err = l.edit(q)
+		l.lookForSaves()
 	case "match":
 		err = l.match(q.ID, q.Store, q.App, q.Ref)
+		l.lookForSaves()
 	case "key":
 		err = l.setKey(q.Store, q.Key)
 	case "update":
 		err = l.installUpdate()
+	case "backup":
+		out, err := l.backUp(q.IDs)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		reply(w, 200, out)
+		return
+	case "putback":
+		err = l.putBack(q.ID, q.Name)
+		l.lookForSaves()
+	case "picksaves":
+		err = l.pickSaves(q.ID, q.Dir)
+	case "opensaves":
+		err = l.openSaves(q.ID, q.Dir)
 	case "quit":
 		if l.working() {
 			err = errors.New("Attic is busy with a game")
@@ -578,6 +629,18 @@ func (l *Library) configure(n *Settings) error {
 		}
 		if !same {
 			roots = append(roots, r)
+		}
+	}
+	if n.Backups = strings.TrimSpace(n.Backups); n.Backups == "" {
+		n.Backups = usualBackups()
+	}
+	if !filepath.IsAbs(n.Backups) {
+		return errors.New("choose a full path for backups of saves")
+	}
+	n.Backups = filepath.Clean(n.Backups)
+	for _, r := range append([]string{n.Shelf}, roots...) {
+		if under(n.Backups, r) {
+			return fmt.Errorf("backups of saves can't go inside %s, because Attic looks for games there", r)
 		}
 	}
 	ignore := []string{}

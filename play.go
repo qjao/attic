@@ -168,6 +168,7 @@ func (l *Library) launch(c Copy, file, dir string, args []string) (ended chan st
 		}
 		l.touch()
 		l.mu.Unlock()
+		l.lookForSaves()
 		if c.Kind == "installer" {
 			l.scanLocal() // some installers never tell Windows where they put the game
 		}

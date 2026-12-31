@@ -120,7 +120,7 @@ func (l *Library) addLocal(dir string, programs map[string]Program, from *Copy, 
 		index(&f)
 		n = f.Copy
 		n.Rename, n.Launch, n.Known, n.KnownBy, n.Linked = old.Rename, old.Launch, old.Known, old.KnownBy, old.Linked
-		n.Played, n.LastPlayed, n.Added, n.Hidden, n.Adult, n.Own = old.Played, old.LastPlayed, old.Added, old.Hidden, old.Adult, old.Own
+		n.Played, n.LastPlayed, n.Added, n.Hidden, n.Adult, n.Own, n.Saves = old.Played, old.LastPlayed, old.Added, old.Hidden, old.Adult, old.Own, old.Saves
 	}
 	n.ID, n.Missing = id, false
 	if n.Added == 0 {

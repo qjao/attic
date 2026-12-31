@@ -78,7 +78,11 @@ section > h2 small { font: 400 14px Text, sans-serif; color: var(--muted); margi
 
 .spine em, .case em { font: 700 12px/16px Spine, sans-serif; background: #fff; color: #15191b; border-radius: 8px; padding: 0 5px; margin-top: 5px; box-shadow: 0 0 0 1px rgb(0 0 0 / .25) }
 .case .front { position: relative }
-.case em { position: absolute; top: 28px; right: 6px; margin: 0; font-size: 14px; line-height: 20px; border-radius: 10px; padding: 0 8px }
+.marks { position: absolute; top: 28px; right: 6px; display: flex; flex-direction: column; align-items: end; gap: 5px }
+.case em { margin: 0; font-size: 14px; line-height: 20px; border-radius: 10px; padding: 0 8px }
+.saves::before { content: ''; display: inline-block; width: 12px; height: 12px; vertical-align: -1px; background: currentcolor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill-rule='evenodd' d='M1 0h8l3 3v8a1 1 0 0 1-1 1H1a1 1 0 0 1-1-1V1a1 1 0 0 1 1-1zm2 1v3h5V1zm3 .5h1.200v2H6zM2.500 6.500V11h7V6.500z'/%3E%3C/svg%3E") }
+.case .saves::before { width: 14px; height: 14px; vertical-align: -2px }
+.save-all { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 22px }
 .out { opacity: 0 }
 [data-key] { scroll-margin: 20px 20px 84px }
 #game:focus { outline: 0 }
@@ -164,6 +168,9 @@ textarea { resize: vertical; font-weight: 400 }
 .list { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 4px; margin: 12px 0 }
 .list button, .list div { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; border-bottom: 1px solid var(--line); background: none; padding: 7px 12px; overflow-wrap: anywhere; white-space: normal }
 .list button:hover { background: var(--wall) }
+.save-actions { padding: 14px 0 }
+.backups div { display: flex; justify-content: space-between; align-items: center; gap: 12px }
+.backups button { width: auto; border: 1px solid var(--line); border-radius: 4px; padding: 2px 10px; font-size: 14px }
 .list button > small { display: block; color: var(--muted) }
 
 #menu { position: fixed; inset: auto; margin: 0; padding: 5px; min-width: 250px; max-width: min(440px, calc(100vw - 12px)); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 10px 34px rgb(0 0 0 / .35) }
