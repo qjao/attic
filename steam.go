@@ -451,7 +451,7 @@ var (
 	reAccents  = regexp.MustCompile(`\p{Mn}`)
 )
 
-const matching = 2 // the version of what Meta holds; openLibrary brings an older one up to date
+const matching = 3 // the version of what Meta and the links hold; openLibrary brings an older one up to date
 
 // plainLetters drops accents: folder names rarely have the ones Steam uses, as in Ragnarök.
 func plainLetters(s string) string { return reAccents.ReplaceAllString(norm.NFD.String(s), "") }

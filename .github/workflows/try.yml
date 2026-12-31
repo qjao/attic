@@ -3,17 +3,9 @@ on: { push: { branches: ["try/**"] } }
 jobs:
   try:
     runs-on: windows-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-      - shell: powershell
-        run: |
-          foreach ($n in 'Plain Folder', 'Moss Rally [Some Tag]') {
-            $d = Join-Path $env:RUNNER_TEMP $n
-            New-Item -ItemType Directory -Force ([WildcardPattern]::Escape($d)) | Out-Null
-            [IO.Directory]::CreateDirectory($d) | Out-Null
-            [IO.File]::Copy("$env:SystemRoot\System32\whoami.exe", "$d\setup.exe", $true)
-            $env:ATTIC_FILE = "$d\setup.exe"; $env:ATTIC_DIR = $d
-            powershell -NoProfile -Command 'Start-Process -Wait -Verb RunAs -FilePath $env:ATTIC_FILE -WorkingDirectory $env:ATTIC_DIR'
-            Write-Host "== $n : exit $LASTEXITCODE"
-          }
-          exit 0
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: go test -v -run "StartAsAdmin|InstalledProgram|DropWrong|InstalledGames" .

@@ -168,10 +168,34 @@ func openLibrary(data string) (*Library, error) {
 			}
 			m.Wide = m.Cover && isWide(l.coverFile(k))
 		}
+		if l.Matching < 3 {
+			l.dropWrongLinks()
+		}
 		l.Matching = matching
 		l.touch()
 	}
 	return l, nil
+}
+
+// dropWrongLinks undoes what watchInstall did up to version 1.3: a game that waited for its installer took
+// the next program that anything installed. A game that the user linked by hand has a Launch.
+func (l *Library) dropWrongLinks() {
+	drive := map[string]bool{}
+	for _, c := range l.Copies {
+		if c.Source != "local" {
+			drive[titleKey(c.title())] = true
+		}
+	}
+	for id, c := range l.Copies {
+		if c.Source != "local" || !c.Linked || c.Launch != "" || c.Rename == "" || titleKey(c.Rename) == titleKey(c.Title) {
+			continue
+		}
+		if drive[titleKey(c.Title)] {
+			c.Rename = ""
+		} else if !under(c.Path, l.Settings.Shelf) {
+			delete(l.Copies, id)
+		}
+	}
 }
 
 func (l *Library) file() string { return filepath.Join(l.data, "library.json") }
