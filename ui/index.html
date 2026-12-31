@@ -12,7 +12,7 @@
 <div id="bar">
 <header>
   <h1>Attic</h1>
-  <input id="search" type="search" placeholder="Search games" aria-label="Search games" autocomplete="off">
+  <input id="search" type="search" placeholder="Search games, genres, tags" aria-label="Search games, genres and tags" autocomplete="off">
   <div id="views" role="group" aria-label="View">
     <button data-view="spines">Spines</button><button data-view="covers">Covers</button>
   </div>
@@ -27,6 +27,7 @@
   <button id="rescan" class="quiet">Rescan</button>
   <button id="settings" class="quiet">Settings</button>
 </header>
+<div id="labels" role="group" aria-label="Genre or tag" hidden></div>
 <nav id="filters" aria-label="Filter"></nav>
 </div>
 <div id="notice" role="status"></div>

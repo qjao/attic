@@ -86,19 +86,20 @@ type Own struct {
 
 // Meta is what a store knows about a title.
 type Meta struct {
-	Store  string `json:"store,omitempty"` // empty for Steam, else a key of storeNames
-	AppID  int    `json:"appid,omitempty"`
-	Page   string `json:"page,omitempty"` // address of the store page; Steam's follows from the AppID
-	Name   string `json:"name,omitempty"`
-	Near   bool   `json:"near,omitempty"`   // similar name, not the same
-	Chosen bool   `json:"chosen,omitempty"` // by the user; without an AppID, the game is in no store
-	Cover  bool   `json:"cover,omitempty"`
-	Wide   bool   `json:"wide,omitempty"` // only the wide store picture was found, not the portrait cover
-	About  string `json:"about,omitempty"`
-	Year   string `json:"year,omitempty"`
-	Studio string `json:"studio,omitempty"`
-	Genres string `json:"genres,omitempty"`
-	Adult  bool   `json:"adult,omitempty"`
+	Store  string   `json:"store,omitempty"` // empty for Steam, else a key of storeNames
+	AppID  int      `json:"appid,omitempty"`
+	Page   string   `json:"page,omitempty"` // address of the store page; Steam's follows from the AppID
+	Name   string   `json:"name,omitempty"`
+	Near   bool     `json:"near,omitempty"`   // similar name, not the same
+	Chosen bool     `json:"chosen,omitempty"` // by the user; without an AppID, the game is in no store
+	Cover  bool     `json:"cover,omitempty"`
+	Wide   bool     `json:"wide,omitempty"` // only the wide store picture was found, not the portrait cover
+	About  string   `json:"about,omitempty"`
+	Year   string   `json:"year,omitempty"`
+	Studio string   `json:"studio,omitempty"`
+	Genres string   `json:"genres,omitempty"`
+	Tags   []string `json:"tags,omitempty"` // Steam's, the most voted first
+	Adult  bool     `json:"adult,omitempty"`
 }
 
 type Settings struct {
@@ -119,7 +120,6 @@ type Library struct {
 	Copies   map[string]*Copy `json:"copies"`
 	Meta     map[string]*Meta `json:"meta"`
 	Matching int              `json:"matching"` // the matching version behind Meta
-	Labels   bool             `json:"labels"`   // Steam's adult label is known for every match
 
 	scan    Progress
 	covers  Progress
@@ -129,6 +129,8 @@ type Library struct {
 	running map[string]time.Time
 	online  map[string]bool
 	update  Update
+
+	steamTags map[int]string // names of Steam's numbered tags, once asked for
 }
 
 type Progress struct {

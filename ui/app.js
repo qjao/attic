@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => JSON.parse(localStorage.getItem(k) ?? JSON.stringify(d)), set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
-const S = { rev: 0, games: [], settings: null, jobs: [], scan: {}, covers: {}, offline: [], filter: 'all', query: '', open: null, view: store.get('view', 'spines'), sort: store.get('sort', 'title') };
+const S = { rev: 0, games: [], settings: null, jobs: [], scan: {}, covers: {}, offline: [], filter: 'all', query: '', picked: [], open: null, view: store.get('view', 'spines'), sort: store.get('sort', 'title') };
 
 // h builds an element. Strings become text, so nothing from a file name or from Steam is ever read as HTML.
 function h(tag, props, ...kids) {
@@ -105,6 +105,17 @@ const filters = {
 };
 const apart18 = () => store.get('apart18', true); // adult games stay out of the other lists
 const passes = k => g => gone(g) === (k === 'hidden') && (!g.adult || k === 'adult' || k === 'hidden' || !apart18()) && filters[k][1](g);
+// The genres and tags of a game, by their plain spelling. Yours and the store's count the same.
+const labelled = new WeakMap();
+function labels(g) {
+  let all = labelled.get(g);
+  if (all) return all;
+  labelled.set(g, all = new Map());
+  const it = told(g);
+  for (const t of [...it.genres.split(',').map(t => t.trim()).filter(Boolean), ...it.tags, ...(g.meta?.tags || [])]) { const k = plain(t) || t; if (!all.has(k)) all.set(k, t); }
+  return all;
+}
+const starts = (t, q) => t.split(/[^\p{L}\p{N}]+/u).some((_, i, words) => plain(words.slice(i).join('')).startsWith(q)); // “coop” finds “Online Co-Op”
 const sorts = {
   title: (a, b) => (letter(a) > letter(b)) - (letter(a) < letter(b)) || a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }),
   size: (a, b) => packedSize(b) - packedSize(a), last: (a, b) => b.last - a.last, added: (a, b) => b.added - a.added,
@@ -203,8 +214,9 @@ function draw() {
     const n = S.games.filter(passes(k)).length;
     return (n || k === 'all' || k === 'ready') && h('button', { 'aria-pressed': S.filter === k, onclick: () => { S.filter = k; afresh(); } }, name + ' ', h('small', {}, n));
   }).filter(Boolean));
-  const q = plain(S.query);
-  const list = S.games.filter(passes(S.filter)).filter(g => !q || plain(g.title).includes(q) || g.own?.tags?.some(t => plain(t).includes(q)) || g.copies.some(c => plain(c.path.split(/[\\/]/).pop()).includes(q))).sort(sorts[S.sort]);
+  const q = plain(S.query), picked = S.picked.map(t => plain(t) || t), tagged = S.games.filter(passes(S.filter)).filter(g => picked.every(k => labels(g).has(k)));
+  const hint = drawLabels(q, picked, tagged);
+  const list = tagged.filter(g => !q || plain(g.title).includes(q) || labels(g).has(q) || g.copies.some(c => plain(c.path.split(/[\\/]/).pop()).includes(q))).sort(sorts[S.sort]);
   const out = list.filter(ready), away = list.filter(g => !ready(g));
   const focus = document.activeElement?.dataset?.key;
   const parts = [];
@@ -217,7 +229,7 @@ function draw() {
       ...(k === 'near' && some.length > 1 ? [h('button', { className: 'all', onclick: () => ask('Are they all right?', h('p', {}, `Attic keeps the Steam name, cover and description of these ${some.length} games.`), 'Yes, all of them', async () => { for (const g of some) await post('edit', { id: lead(g).id, confirm: true }); }) }, `All ${some.length} are right`)] : []),
       box('look-list ' + k, 'div', 'look', some.map(g => node('l' + k, g, x => lookRow(x, k, why(x)))))]));
   }
-  else if (S.filter === 'ready' || out.length || (S.filter === 'all' && !q && S.games.length)) parts.push(box('ready', 'section', 'ready', [heading('ready-title', 'Ready to play'),
+  else if (S.filter === 'ready' || out.length || (S.filter === 'all' && !q && !picked.length && S.games.length)) parts.push(box('ready', 'section', 'ready', [heading('ready-title', 'Ready to play'),
     out.length ? box('ready-games', 'div', 'covers', out.map(g => node('r', g, x => coverCase(x, true)))) : keep('ready-none', () => h('p', { className: 'empty' }, 'Nothing is unpacked. Pick a game from the shelf below to take it down.'))]));
   if (away.length && S.filter !== 'look') {
     const sum = f => away.reduce((a, g) => a + f(g), 0), releases = sum(g => onDrive(g).length), spines = S.view === 'spines', marks = S.sort === 'title' && away.length > 60;
@@ -237,7 +249,7 @@ function draw() {
     for (const b of jumps.children) b.disabled = !used.has(b.textContent);
     parts.push(box('away', 'section', '', [heading('away-title', 'Packed away', facts), ...(marks ? [jumps] : []), box(spines ? 'shelves' : 'covers', 'div', spines ? 'shelves' : 'covers', items)]));
   }
-  if (!list.length) parts.push(h('p', { className: 'empty' }, S.games.length ? S.filter === 'look' && !q ? 'Nothing needs a look.' : 'No game matches.' : S.scan.active ? 'Looking through your folders. Games show up here as they are found.' : 'No games found in this folder. Check the folder in Settings.'));
+  if (!list.length) parts.push(h('p', { className: 'empty' }, S.games.length ? S.filter === 'look' && !q ? 'Nothing needs a look.' : hint ? 'No game has this in its name. Pick a genre or tag above.' : 'No game matches.' : S.scan.active ? 'Looking through your folders. Games show up here as they are found.' : 'No games found in this folder. Check the folder in Settings.'));
   fill($('main'), parts);
   measure();
   leaveGap();
@@ -246,6 +258,18 @@ function draw() {
     const g = S.games.find(g => g.copies.some(c => c.id === S.copy)) || S.games.find(g => g.key === S.open); // a new name or match can change the key
     if (!g || shownAs(g) !== S.shown) show(g?.key);
   }
+}
+
+// The genres and tags that were picked, and those that fit what is typed. Two picked ones show the games that have both.
+function drawLabels(q, picked, games) {
+  const found = new Map();
+  if (q) for (const g of games) for (const [k, t] of labels(g)) if (!picked.includes(k)) found.set(k, { k, t, n: (found.get(k)?.n || 0) + 1 });
+  const fit = [...found.values()].filter(x => starts(x.t, q)).sort((a, b) => (b.k === q) - (a.k === q) || b.n - a.n).slice(0, 8);
+  const put = to => () => { S.picked = to; $('search').value = S.query = ''; afresh(); $('search').focus(); };
+  $('labels').hidden = !picked.length && !fit.length;
+  $('labels').replaceChildren(h('span', {}, 'Genre or tag'), ...S.picked.map(t => h('button', { 'aria-pressed': true, title: 'Take this one off', onclick: put(S.picked.filter(x => x !== t)) }, t + ' ×')),
+    ...fit.map(x => h('button', { onclick: put([...S.picked, x.t]) }, x.t + ' ', h('small', {}, x.n))));
+  return fit.length > 0;
 }
 
 function drawNotice() {
@@ -329,7 +353,7 @@ function show(key) {
   S.shown = shownAs(g);
   remember(key);
   const c = lead(g), a = copyAction(c), m = g.meta, scroll = d.scrollTop;
-  const it = told(g), facts = [it.year, it.studio, it.genres].filter(Boolean).join(', ');
+  const it = told(g), facts = [it.year, it.studio].filter(Boolean).join(', ');
   const version = h('input', { value: c.version || '', placeholder: 'For example 1.2' });
   const pcRows = g.copies.filter(x => isLocal(x) || x.dir), driveRows = onDrive(g), newer = older(g) && g.copies.find(x => x.id === g.compare.newer), na = newer && copyAction(newer);
   const pick = h('select', { 'aria-label': 'Starts with', onchange: attempt(async e => {
@@ -345,7 +369,7 @@ function show(key) {
   d.replaceChildren(...[
     h('button', { className: 'close quiet', onclick: putBack }, 'Close'),
     h('div', { className: 'top' }, front(g), h('div', {}, h('h2', { id: 'game-title' }, g.title), (facts || m?.appid) && h('p', { className: 'facts' }, facts, m?.appid && h('span', {}, facts && '. ', storePage(m))),
-      it.about && h('p', { className: 'about' }, it.about), it.tags.length > 0 && h('p', { className: 'tags' }, it.tags.map(t => h('button', { title: 'Show every game with this tag', onclick: () => { putBack(); $('search').value = S.query = t; S.filter = g.adult && apart18() ? 'adult' : 'all'; afresh(); } }, t))),
+      it.about && h('p', { className: 'about' }, it.about), labels(g).size > 0 && h('p', { className: 'tags' }, [...labels(g).values()].slice(0, 12).map(t => h('button', { title: 'Show every game with this genre or tag', onclick: () => { putBack(); $('search').value = S.query = ''; S.picked = [t]; S.filter = g.adult && apart18() ? 'adult' : 'all'; afresh(); } }, t))),
       h('p', { className: 'facts' }, played(g.played) + (g.last ? `, last on ${day(g.last)}` : '')), h('button', { onclick: () => editDetails(g) }, 'Edit details…'))),
     h('div', { className: 'actions' }, h('button', { className: 'main', disabled: !a.run, onclick: a.run }, a.label), na && h('button', { onclick: na.run, disabled: !na.run }, `${na.label} (${ver(newer.version).toLowerCase()})`), c.dir && h('button', { onclick: attempt(() => packAway(c)), disabled: c.running }, 'Pack away')),
     compareLine(g), explain(c), look && steam,

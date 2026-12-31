@@ -200,7 +200,7 @@ func TestPortraits(t *testing.T) {
 		png.Encode(&b, image.NewGray(image.Rect(0, 0, w, h)))
 		return b.Bytes()
 	}
-	asked, down := 0, false
+	asked, names, down := 0, 0, false
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/appdetails":
@@ -212,10 +212,13 @@ func TestPortraits(t *testing.T) {
 				http.Error(w, "down", http.StatusBadGateway)
 				return
 			}
-			if q := r.URL.Query().Get("input_json"); !strings.Contains(q, `"ids":[{"appid":`) || !strings.Contains(q, `"include_assets":true`) {
+			if q := r.URL.Query().Get("input_json"); !strings.Contains(q, `"ids":[{"appid":`) || !strings.Contains(q, `"include_assets":true,"include_tag_count":20`) {
 				t.Errorf("asked with %s", q)
 			}
-			fmt.Fprint(w, `{"response":{"store_items":[{"appid":3,"assets":{"asset_url_format":"steam/apps/3/${FILENAME}?t=1","library_capsule":"abc/library_600x900.jpg"},"content_descriptorids":[1,2,5]},{"appid":4,"content_descriptorids":[1,3,4,5],"assets":{"asset_url_format":"steam/apps/4/${FILENAME}?t=1","header":"abc/header.jpg"}}]}}`)
+			fmt.Fprint(w, `{"response":{"store_items":[{"appid":3,"assets":{"asset_url_format":"steam/apps/3/${FILENAME}?t=1","library_capsule":"abc/library_600x900.jpg"},"tagids":[7,9,8],"content_descriptorids":[1,2,5]},{"appid":4,"content_descriptorids":[1,3,4,5],"assets":{"asset_url_format":"steam/apps/4/${FILENAME}?t=1","header":"abc/header.jpg"}}]}}`)
+		case "/IStoreService/GetTagList/v1/":
+			names++
+			fmt.Fprint(w, `{"response":{"tags":[{"tagid":7,"name":"Horror"},{"tagid":8,"name":"Co-op"}]}}`)
 		case "/img/steam/apps/3/abc/library_600x900.jpg":
 			w.Write(picture(20, 30))
 		case "/header.jpg":
@@ -232,7 +235,7 @@ func TestPortraits(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id, wide := range map[int]bool{3: false, 4: true} {
-		if m, err := l.details(fmt.Sprint("k", id), id); err != nil || !m.Cover || m.Wide != wide || m.Adult != (id == 4) {
+		if m, err := l.details(fmt.Sprint("k", id), id); err != nil || !m.Cover || m.Wide != wide || m.Adult != (id == 4) || fmt.Sprint(m.Tags) != map[int]string{3: "[Horror Co-op]", 4: "[]"}[id] {
 			t.Errorf("game %d: %+v %v", id, m, err)
 		}
 	}
@@ -261,7 +264,7 @@ func TestPortraits(t *testing.T) {
 		busy = l.covers.Active
 		l.mu.Unlock()
 	}
-	if l.Meta["k3"].Wide || !l.Meta["k4"].Wide || isWide(l.coverFile("k3")) || asked != 2 || l.Meta["k3"].Adult || !l.Meta["k4"].Adult || !l.Labels {
+	if l.Meta["k3"].Wide || !l.Meta["k4"].Wide || isWide(l.coverFile("k3")) || asked != 2 || l.Meta["k3"].Adult || !l.Meta["k4"].Adult || fmt.Sprint(l.Meta["k3"].Tags) != "[Horror Co-op]" || names != 2 {
 		t.Errorf("after the repair: %+v %+v, asked %d times", l.Meta["k3"], l.Meta["k4"], asked)
 	}
 	l.Copies = map[string]*Copy{"a": {ID: "a", Title: "K3"}, "b": {ID: "b", Title: "K4"}}

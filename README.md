@@ -14,6 +14,7 @@ are, works out what each one is, and unpacks a game to this computer only while 
 - Unpacks a game when you play it, packs it away when you are done, and keeps the saves and other files you changed.
 - Shows the games on this computer next to their copies on the drive, and tells you when the drive has a newer version.
 - Finds covers and descriptions on Steam, and lets you search GOG, itch.io and the Epic Games Store by hand.
+- Finds games by name, genre or tag, with the tags that Steam's players voted for.
 - Has duplicates, an 18+ list, your own tags and details, ignored folders, and keyboard shortcuts (press `?`).
 - Never writes to a library folder.
 

@@ -60,13 +60,16 @@ func (l *Library) startCovers() {
 			first[k] = -1
 		}
 	}
-	wide := map[string]int{}
+	wide, bare := map[string]int{}, map[int]bool{}
 	for k, m := range l.Meta {
 		if m.Wide && m.Store == "" {
 			wide[k] = m.AppID
 		}
+		if m.AppID != 0 && m.Store == "" && len(m.Tags) == 0 {
+			bare[m.AppID] = true
+		}
 	}
-	if len(todo)+len(wide) == 0 && l.Labels {
+	if len(todo)+len(wide)+len(bare) == 0 {
 		return
 	}
 	sort.Slice(todo, func(i, j int) bool {
@@ -77,7 +80,7 @@ func (l *Library) startCovers() {
 	})
 	l.covers = Progress{Active: true, Total: len(todo) + len(wide)}
 	go func() {
-		l.findLabels()
+		l.findLabels(bare)
 		l.findPortraits(wide)
 		failures := 0
 		for _, k := range todo {
@@ -161,12 +164,13 @@ func (l *Library) details(key string, id int) (*Meta, error) {
 		g = append(g, v.Description)
 	}
 	m.Genres = strings.Join(g, ", ")
-	err := download(fmt.Sprintf("%ssteam/apps/%d/library_600x900.jpg", steamImages, id), l.coverFile(key))
+	at, err := storeItems([]int{id})
+	if err != nil {
+		log.Printf("steam tags and portrait of %q: %v", m.Name, err) // startCovers tries again next time
+	}
+	m.Tags = l.tagNames(at[id].tags)
+	err = download(fmt.Sprintf("%ssteam/apps/%d/library_600x900.jpg", steamImages, id), l.coverFile(key))
 	if errors.Is(err, errNotFound) { // newer games have it at an address that only the store knows
-		var at map[int]storeItem
-		if at, err = storeItems([]int{id}); err != nil {
-			log.Printf("steam portrait of %q: %v", m.Name, err) // findPortraits tries again next time
-		}
 		for _, u := range []string{at[id].portrait, x.Header} {
 			if err = errNotFound; u != "" {
 				err = download(u, l.coverFile(key))
@@ -187,6 +191,7 @@ func (l *Library) details(key string, id int) (*Meta, error) {
 type storeItem struct {
 	portrait string // address of the portrait cover
 	adult    bool
+	tags     []int
 }
 
 // adultOnly looks for "adult only sexual content" and "frequent nudity or sexual content". The other labels
@@ -206,18 +211,20 @@ func storeItems(ids []int) (map[int]storeItem, error) {
 		} `json:"context"`
 		Want struct {
 			Assets bool `json:"include_assets"`
+			Tags   int  `json:"include_tag_count"`
 		} `json:"data_request"`
 	}
 	for _, id := range ids {
 		q.IDs = append(q.IDs, ref{id})
 	}
-	q.Context.Language, q.Context.Country, q.Want.Assets = "english", "US", true
+	q.Context.Language, q.Context.Country, q.Want.Assets, q.Want.Tags = "english", "US", true, 20 // it never gives more
 	b, _ := json.Marshal(q)
 	var r struct {
 		Response struct {
 			Items []struct {
 				AppID  int   `json:"appid"`
 				Labels []int `json:"content_descriptorids"`
+				Tags   []int `json:"tagids"`
 				Assets struct {
 					Format  string `json:"asset_url_format"`
 					Capsule string `json:"library_capsule"`
@@ -230,7 +237,7 @@ func storeItems(ids []int) (map[int]storeItem, error) {
 	}
 	at := map[int]storeItem{}
 	for _, i := range r.Response.Items {
-		x := storeItem{adult: adultOnly(i.Labels)}
+		x := storeItem{adult: adultOnly(i.Labels), tags: i.Tags}
 		if a := i.Assets; a.Format != "" && a.Capsule != "" {
 			x.portrait = steamImages + strings.ReplaceAll(a.Format, "${FILENAME}", a.Capsule)
 		}
@@ -239,37 +246,62 @@ func storeItems(ids []int) (map[int]storeItem, error) {
 	return at, nil
 }
 
-// findLabels gives matches from before Attic knew Steam's adult label that label, once.
-func (l *Library) findLabels() {
+// tagNames gives the names of Steam's numbered tags. It asks for the list of names once.
+func (l *Library) tagNames(ids []int) (names []string) {
 	l.mu.Lock()
-	seen := map[int]bool{}
-	for _, m := range l.Meta {
-		if m.AppID != 0 && m.Store == "" {
-			seen[m.AppID] = true
+	known := l.steamTags
+	l.mu.Unlock()
+	if known == nil && len(ids) > 0 {
+		var r struct {
+			Response struct {
+				Tags []struct {
+					ID   int `json:"tagid"`
+					Name string
+				}
+			}
+		}
+		if err := getJSON(steamWeb+"/IStoreService/GetTagList/v1/?language=english", &r); err != nil {
+			log.Printf("steam tag names: %v", err)
+			return nil
+		}
+		known = map[int]string{}
+		for _, t := range r.Response.Tags {
+			known[t.ID] = t.Name
+		}
+		l.mu.Lock()
+		l.steamTags = known
+		l.mu.Unlock()
+	}
+	for _, id := range ids {
+		if known[id] != "" {
+			names = append(names, known[id])
 		}
 	}
-	done := l.Labels
-	l.mu.Unlock()
-	if done {
-		return
-	}
-	for ids := range slices.Chunk(slices.Sorted(maps.Keys(seen)), 40) {
+	return names
+}
+
+// findLabels gives matches without tags their tags, and Steam's adult label. They are from before Attic
+// asked for these, or Steam could not be reached then.
+func (l *Library) findLabels(bare map[int]bool) {
+	for ids := range slices.Chunk(slices.Sorted(maps.Keys(bare)), 40) {
 		at, err := storeItems(ids)
 		if err != nil {
 			log.Printf("steam labels: %v", err)
 			return
 		}
+		tags := map[int][]string{}
+		for id, x := range at {
+			tags[id] = l.tagNames(x.tags)
+		}
 		l.mu.Lock()
 		for _, m := range l.Meta {
-			m.Adult = m.Adult || m.Store == "" && at[m.AppID].adult
+			if x, ok := at[m.AppID]; ok && m.Store == "" {
+				m.Adult, m.Tags = m.Adult || x.adult, tags[m.AppID]
+			}
 		}
 		l.touch()
 		l.mu.Unlock()
 	}
-	l.mu.Lock()
-	l.Labels = true
-	l.touch()
-	l.mu.Unlock()
 }
 
 // findPortraits replaces wide pictures with portrait covers, where Steam has them.
