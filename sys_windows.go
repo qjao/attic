@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -53,20 +52,38 @@ func stepAside() bool { return false }
 
 func needsAdmin(err error) bool { return errors.Is(err, windows.ERROR_ELEVATION_REQUIRED) }
 
-// adminCommand shows the Windows permission prompt. The path travels in a variable, so nothing in it is run as code.
-func adminCommand(file string, args []string) *exec.Cmd {
+// startAsAdmin shows the Windows permission prompt and starts file. wait returns when it has ended.
+func startAsAdmin(file string, args []string) (wait func(), err error) {
 	file = networkPath(file)
-	script := "Start-Process -Wait -Verb RunAs -FilePath $env:ATTIC_FILE -WorkingDirectory $env:ATTIC_DIR"
-	for i, a := range args {
-		args[i] = syscall.EscapeArg(a)
+	var text [4]*uint16
+	for i, t := range []string{"runas", file, windows.ComposeCommandLine(args), filepath.Dir(file)} {
+		if text[i], err = windows.UTF16PtrFromString(t); err != nil {
+			return nil, err
+		}
 	}
-	if len(args) > 0 {
-		script += " -ArgumentList $env:ATTIC_ARGS"
+	x := struct { // SHELLEXECUTEINFOW
+		size, mask              uint32
+		window                  uintptr
+		verb, file, params, dir *uint16
+		show                    int32
+		app, list               uintptr
+		class                   *uint16
+		key                     uintptr
+		hotKey                  uint32
+		icon                    uintptr
+		process                 windows.Handle
+	}{verb: text[0], file: text[1], params: text[2], dir: text[3], show: windows.SW_SHOWNORMAL}
+	x.size = uint32(unsafe.Sizeof(x))
+	x.mask = 0x40 | 0x100 | 0x400 // keep the process handle, finish before returning, and leave error messages to Attic
+	if r, _, err := windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW").Call(uintptr(unsafe.Pointer(&x))); r == 0 {
+		return nil, err
 	}
-	c := exec.Command("powershell", "-NoProfile", "-Command", script)
-	c.Env = append(os.Environ(), "ATTIC_FILE="+file, "ATTIC_DIR="+filepath.Dir(file), "ATTIC_ARGS="+strings.Join(args, " "))
-	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	return c
+	return func() {
+		if x.process != 0 {
+			windows.WaitForSingleObject(x.process, windows.INFINITE)
+			windows.CloseHandle(x.process)
+		}
+	}, nil
 }
 
 // networkPath turns D:\x into \\server\share\x, because mapped drives do not exist for programs run as administrator.

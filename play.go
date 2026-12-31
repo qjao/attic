@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -92,8 +93,12 @@ func (l *Library) start(id string) error {
 				return openPath(c.Dir)
 			}
 		}
-		l.watchInstall(c)
-		return openPath(img)
+		before := installedPrograms()
+		if err := openPath(img); err != nil {
+			return err
+		}
+		go l.watchInstall(c, before, nil)
+		return nil
 	}
 	t := c.target()
 	if t == "" {
@@ -103,38 +108,50 @@ func (l *Library) start(id string) error {
 		return fmt.Errorf("Attic could not tell which file starts %s. Pick it under Starts with", c.title())
 	}
 	full := filepath.Join(base, filepath.FromSlash(t))
-	var args []string
-	if c.Kind == "installer" {
-		l.watchInstall(c)
-		args = installTo(full, filepath.Join(shelf, safeDir(c.title())))
+	if c.Kind != "installer" {
+		_, err := l.launch(c, full, base, nil)
+		return err
 	}
-	return l.launch(c, full, base, args)
+	before := installedPrograms()
+	ended, err := l.launch(c, full, base, installTo(full, filepath.Join(shelf, safeDir(c.title()))))
+	if err == nil {
+		go l.watchInstall(c, before, ended)
+	}
+	return err
 }
 
-// launch starts a program and counts the time until nothing from dir is running any more.
-func (l *Library) launch(c Copy, file, dir string, args []string) error {
+// launch starts a program and counts the time until nothing from dir is running any more. Then it closes ended.
+func (l *Library) launch(c Copy, file, dir string, args []string) (ended chan struct{}, err error) {
 	cmd := command(file)
 	cmd.Args = append(cmd.Args, args...)
 	cmd.Dir = filepath.Dir(file)
-	err := cmd.Start()
-	if err != nil && needsAdmin(err) {
-		cmd = adminCommand(file, args)
-		cmd.Dir = filepath.Dir(file)
-		err = cmd.Start()
-	}
-	if err != nil {
-		return fmt.Errorf("could not start %s: %w", filepath.Base(file), err)
-	}
 	begin := time.Now()
 	l.mu.Lock()
-	l.running[c.ID] = begin
+	l.running[c.ID] = begin // now, because Windows may ask for permission first
+	l.touch()
+	l.mu.Unlock()
+	wait := func() { cmd.Wait() }
+	if err = cmd.Start(); err != nil && needsAdmin(err) {
+		wait, err = startAsAdmin(file, args)
+	}
+	if err != nil {
+		log.Printf("start %s: %v", file, err)
+		l.mu.Lock()
+		delete(l.running, c.ID)
+		l.touch()
+		l.mu.Unlock()
+		return nil, fmt.Errorf("could not start %s: %w", filepath.Base(file), err)
+	}
+	ended = make(chan struct{})
+	l.mu.Lock()
 	if x := l.Copies[c.ID]; x != nil {
 		x.LastPlayed = begin.Unix()
 	}
 	l.touch()
 	l.mu.Unlock()
 	go func() {
-		cmd.Wait()
+		defer close(ended)
+		wait()
 		end := time.Now()
 		// Launchers start the real game and quit, so give a child ten seconds to show up.
 		for time.Since(end) < 10*time.Second {
@@ -155,7 +172,7 @@ func (l *Library) launch(c Copy, file, dir string, args []string) error {
 			l.scanLocal() // some installers never tell Windows where they put the game
 		}
 	}()
-	return nil
+	return ended, nil
 }
 
 // installTo makes an installer suggest dir. Only Inno Setup, the most common kind for games, is known
@@ -195,30 +212,68 @@ func command(file string) *exec.Cmd {
 
 // watchInstall waits for the installer that was just opened to register a new program,
 // then points the game at it, so nobody has to go and find the installed files.
-func (l *Library) watchInstall(c Copy) {
-	before := installedPrograms()
+// ended closes when the installer has quit. It is nil for a disc image, which gives no sign of that.
+func (l *Library) watchInstall(c Copy, before map[string]Program, ended chan struct{}) {
 	if before == nil {
 		return
 	}
-	go func() {
-		for end := time.Now().Add(2 * time.Hour); time.Now().Before(end); time.Sleep(3 * time.Second) {
-			programs := installedPrograms()
-			for key, p := range programs {
-				// Installing over an older copy changes nothing here, so its folder name has to give it away.
-				known := before[key] == p && titleKey(filepath.Base(p.Dir)) != titleKey(c.title())
-				if known || !exists(p.Dir) {
-					continue
-				}
-				var es []Entry
-				walkFolder(p.Dir, func(e Entry, _ func() (io.ReadCloser, error)) error { es = append(es, e); return nil })
-				got := classify(es, c.title())
-				if got.Kind == "portable" && slices.ContainsFunc(got.Targets, func(t Target) bool { return t.OS == hostOS && t.score > 0 }) {
-					l.addLocal(p.Dir, programs, &c, "")
-					return
-				}
+	var quit time.Time
+	for end := time.Now().Add(2 * time.Hour); time.Now().Before(end); time.Sleep(3 * time.Second) {
+		if quit.IsZero() {
+			select {
+			case <-ended:
+				quit = time.Now()
+			default:
 			}
 		}
-	}()
+		l.mu.Lock()
+		others := map[string]bool{}
+		for _, x := range l.Copies {
+			if x.Source != "local" {
+				others[titleKey(x.title())] = true
+			}
+		}
+		l.mu.Unlock()
+		programs := installedPrograms()
+		if p, ok := installed(c.title(), before, programs, others, !quit.IsZero(), ended == nil || !quit.IsZero() && time.Since(quit) < time.Minute); ok {
+			l.addLocal(p.Dir, programs, &c, "")
+			return
+		}
+	}
+}
+
+// installed picks the program that the installer of a game added. One with the game's name is it. Without
+// that, guess allows the only new game that has no other game's name. Several installers can run at once.
+func installed(title string, before, now map[string]Program, others map[string]bool, ended, guess bool) (Program, bool) {
+	maybe := map[string]Program{}
+	for key, p := range now {
+		names := []string{titleKey(parseName(filepath.Base(p.Dir)).Title), titleKey(parseName(p.Name).Title)}
+		named := slices.Contains(names, titleKey(title))
+		if before[key] == p && !(named && ended) { // installing over an older copy can leave no trace here
+			continue
+		}
+		if !named && (!guess || slices.ContainsFunc(names, func(n string) bool { return others[n] })) || !isGame(p.Dir, title) {
+			continue
+		}
+		if named {
+			return p, true
+		}
+		maybe[p.Dir] = p
+	}
+	for _, p := range maybe {
+		return p, len(maybe) == 1
+	}
+	return Program{}, false
+}
+
+func isGame(dir, title string) bool {
+	if !exists(dir) {
+		return false
+	}
+	var es []Entry
+	walkFolder(dir, func(e Entry, _ func() (io.ReadCloser, error)) error { es = append(es, e); return nil })
+	got := classify(es, title)
+	return got.Kind == "portable" && slices.ContainsFunc(got.Targets, func(t Target) bool { return t.OS == hostOS && t.score > 0 })
 }
 
 func under(p, dir string) bool {

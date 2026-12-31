@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,11 +59,11 @@ func stepAside() bool {
 	return c.Start() == nil
 }
 
-func needsAdmin(error) bool                          { return false }
-func adminCommand(file string, _ []string) *exec.Cmd { return exec.Command(file) }
-func installedPrograms() map[string]Program          { return nil }
-func drives() []string                               { return []string{"/"} }
-func openWindow(url string) error                    { return openPath(url) }
+func needsAdmin(error) bool                         { return false }
+func startAsAdmin(string, []string) (func(), error) { return nil, errors.ErrUnsupported }
+func installedPrograms() map[string]Program         { return nil }
+func drives() []string                              { return []string{"/"} }
+func openWindow(url string) error                   { return openPath(url) }
 
 func openPath(p string) error {
 	if runtime.GOOS == "darwin" {

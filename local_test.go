@@ -168,3 +168,71 @@ func TestSteamJoinsSpellings(t *testing.T) {
 		t.Errorf("%+v", g)
 	}
 }
+
+func TestInstalledProgram(t *testing.T) {
+	defer func(h string) { hostOS = h }(hostOS)
+	hostOS = "windows"
+	pc := t.TempDir()
+	at := func(dir, name string) Program {
+		gameFiles(t, pc+"/"+dir, "game.exe", 0)
+		return Program{Dir: filepath.Join(pc, dir), Name: name}
+	}
+	moss, fern, store := at("Moss Rally", "Moss Rally version 1.2"), at("Fern Hollow", "Fern Hollow"), at("Some Store", "Some Store")
+	odd, tools := at("MR2", "MR2"), Program{Dir: pc + "/Runtime", Name: "Runtime"}
+	write(t, tools.Dir+"/readme.txt", nil)
+	others := map[string]bool{"mossrally": true, "fernhollow": true}
+	for _, x := range []struct {
+		what         string
+		before, now  []Program
+		ended, guess bool
+		want         Program
+	}{
+		{"nothing new", []Program{fern}, []Program{fern}, true, true, Program{}},
+		{"its own name, while others install", nil, []Program{store, fern, moss}, false, false, moss},
+		{"another game", nil, []Program{fern}, true, true, Program{}},
+		{"an unknown name, too early", nil, []Program{odd}, false, false, Program{}},
+		{"an unknown name", nil, []Program{odd, tools, fern}, true, true, odd},
+		{"two unknown names", nil, []Program{odd, store}, true, true, Program{}},
+		{"over an older copy, not done", []Program{moss}, []Program{moss}, false, false, Program{}},
+		{"over an older copy", []Program{moss}, []Program{moss}, true, true, moss},
+	} {
+		list := func(ps []Program) map[string]Program {
+			m := map[string]Program{}
+			for _, p := range ps {
+				m[p.Name] = p
+			}
+			return m
+		}
+		if p, ok := installed("Moss Rally", list(x.before), list(x.now), others, x.ended, x.guess); ok != (x.want.Dir != "") || ok && p != x.want {
+			t.Errorf("%s: %v %v", x.what, p, ok)
+		}
+	}
+}
+
+// Up to version 1.3, a game that waited for its installer took the next program that anything installed.
+func TestDropWrongLinks(t *testing.T) {
+	l, err := openLibrary(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	shelf := t.TempDir()
+	l.Settings.Shelf, l.Matching = shelf, 2
+	l.Copies = map[string]*Copy{
+		"moss":  {ID: "moss", Source: "folder", Title: "Moss Rally"},
+		"fern":  {ID: "fern", Source: "archive", Title: "Fern Hollow"},
+		"taken": {ID: "taken", Source: "local", Path: filepath.Join(shelf, "Fern Hollow"), Title: "Fern Hollow", Rename: "Moss Rally", Linked: true},
+		"store": {ID: "store", Source: "local", Path: filepath.Join(t.TempDir(), "Some Store"), Title: "Some Store", Rename: "Moss Rally", Linked: true},
+		"hand":  {ID: "hand", Source: "local", Path: filepath.Join(t.TempDir(), "MR2"), Title: "MR2", Rename: "Moss Rally", Linked: true, Launch: "mr2.exe"},
+		"odd":   {ID: "odd", Source: "local", Path: filepath.Join(shelf, "MR"), Title: "MR", Rename: "Moss Rally", Linked: true},
+	}
+	l.touch()
+	if err := l.save(); err != nil {
+		t.Fatal(err)
+	}
+	if l, err = openLibrary(l.data); err != nil {
+		t.Fatal(err)
+	}
+	if c := l.Copies; len(c) != 5 || c["store"] != nil || c["taken"].title() != "Fern Hollow" || c["hand"].title() != "Moss Rally" || c["odd"].title() != "Moss Rally" {
+		t.Errorf("%+v %+v", c["taken"], c)
+	}
+}
