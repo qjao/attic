@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -165,4 +166,58 @@ func drives() []string {
 		}
 	}
 	return out
+}
+
+func documents() string {
+	dir, _ := windows.KnownFolderPath(windows.FOLDERID_Documents, 0) // it can be moved, for example into OneDrive
+	return dir
+}
+
+func hasKey(key string) bool {
+	_, p, _ := strings.Cut(key, `\`)
+	k, err := registry.OpenKey(registry.CURRENT_USER, p, registry.READ)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	st, err := k.Stat()
+	return err == nil && st.ValueCount+st.SubKeyCount > 0
+}
+
+func runReg(args ...string) error {
+	c := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "reg.exe"), args...)
+	c.SysProcAttr = &windows.SysProcAttr{HideWindow: true}
+	if out, err := c.CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func exportKey(key string) ([]byte, error) {
+	dir, err := os.MkdirTemp("", "attic")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	file := filepath.Join(dir, "key.reg")
+	if err := runReg("export", key, file, "/y"); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(file)
+}
+
+func importKey(b []byte, known []string) error {
+	if err := onlyKeys(b, known); err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp("", "attic")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	file := filepath.Join(dir, "key.reg")
+	if err := os.WriteFile(file, b, 0o600); err != nil {
+		return err
+	}
+	return runReg("import", file)
 }

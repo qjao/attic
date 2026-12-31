@@ -58,10 +58,11 @@ type Copy struct {
 	LastPlayed int64 `json:"lastPlayed,omitempty"`
 	Checked    int64 `json:"checked,omitempty"`
 
-	Hidden bool  `json:"hidden,omitempty"`
-	Adult  *bool `json:"adult,omitempty"` // the user's word, which beats Steam's label
-	Own    *Own  `json:"own,omitempty"`
-	Rules  int   `json:"rules,omitempty"` // the value of rules when it was read
+	Hidden bool       `json:"hidden,omitempty"`
+	Adult  *bool      `json:"adult,omitempty"` // the user's word, which beats Steam's label
+	Own    *Own       `json:"own,omitempty"`
+	Saves  *SaveMarks `json:"saves,omitempty"`
+	Rules  int        `json:"rules,omitempty"` // the value of rules when it was read
 }
 
 // rules goes up when Attic learns to read releases better, so that known ones are read once more.
@@ -108,6 +109,7 @@ type Settings struct {
 	Shelf   string   `json:"shelf"`  // where games are unpacked
 	LimitGB int64    `json:"limitGB"`
 	Steam   bool     `json:"steam"`
+	Backups string   `json:"backups"` // where backups of saves go
 }
 
 type Library struct {
@@ -130,6 +132,11 @@ type Library struct {
 	online  map[string]bool
 	update  Update
 
+	saving    Progress             // backups being made
+	saves     map[string]*SaveInfo // by copy
+	listed    map[string]*listed   // what the list of saves says about these games, by "steam 123" and by title
+	listTried time.Time
+	saveWake  chan struct{}
 	steamTags map[int]string // names of Steam's numbered tags, once asked for
 }
 
@@ -142,7 +149,7 @@ type Progress struct {
 }
 
 func openLibrary(data string) (*Library, error) {
-	l := &Library{data: data, rev: time.Now().UnixMilli(), Copies: map[string]*Copy{}, Meta: map[string]*Meta{}, wake: make(chan struct{}, 1), running: map[string]time.Time{}, reading: map[string]time.Time{}, online: map[string]bool{}}
+	l := &Library{data: data, rev: time.Now().UnixMilli(), Copies: map[string]*Copy{}, Meta: map[string]*Meta{}, wake: make(chan struct{}, 1), running: map[string]time.Time{}, reading: map[string]time.Time{}, online: map[string]bool{}, saveWake: make(chan struct{}, 1)}
 	home, _ := os.UserHomeDir()
 	l.Settings = Settings{Roots: []string{}, Ignore: []string{}, Shelf: filepath.Join(home, "Attic Games"), Steam: true}
 	for _, d := range []string{"saves", "manifests", "covers"} {
@@ -158,6 +165,9 @@ func openLibrary(data string) (*Library, error) {
 		if err := json.Unmarshal(b, l); err != nil {
 			return nil, fmt.Errorf("%s is damaged (%w). Attic has not touched it; the previous version is library.json.bak", l.file(), err)
 		}
+	}
+	if l.Settings.Backups == "" {
+		l.Settings.Backups = usualBackups()
 	}
 	l.saved = l.rev
 	if l.Matching < matching {
@@ -583,7 +593,7 @@ func (l *Library) runScan(roots []string) {
 		if seen[c.Path] || (inRoots[c.Root] && !complete[c.Root]) {
 			continue // present, or its drive could not be read in full: keep everything
 		}
-		if c.Dir == "" && c.Capsule == "" && c.Played == 0 && c.Rename == "" && c.Launch == "" && !c.Hidden && c.Adult == nil && c.Own == nil {
+		if c.Dir == "" && c.Capsule == "" && c.Played == 0 && c.Rename == "" && c.Launch == "" && !c.Hidden && c.Adult == nil && c.Own == nil && c.Saves == nil {
 			delete(l.Copies, id)
 		} else {
 			c.Missing = true
@@ -601,6 +611,7 @@ func (l *Library) runScan(roots []string) {
 		l.startScan()
 		return
 	}
+	l.lookForSaves()
 	if steam {
 		l.startCovers()
 	}
@@ -642,7 +653,7 @@ func (l *Library) scanOne(f found) {
 	n := f.Copy
 	if old != nil {
 		n.ID, n.Added, n.Rename, n.Dir, n.Launch, n.Capsule = old.ID, old.Added, old.Rename, old.Dir, old.Launch, old.Capsule
-		n.Played, n.LastPlayed, n.Hidden, n.Adult, n.Own = old.Played, old.LastPlayed, old.Hidden, old.Adult, old.Own
+		n.Played, n.LastPlayed, n.Hidden, n.Adult, n.Own, n.Saves = old.Played, old.LastPlayed, old.Hidden, old.Adult, old.Own, old.Saves
 		if old.Dir != "" && n.Problem == "" {
 			n.Targets = old.Targets // describe what is unpacked, not what replaced it
 		}

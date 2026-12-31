@@ -61,6 +61,10 @@ func stepAside() bool {
 
 func needsAdmin(error) bool                         { return false }
 func startAsAdmin(string, []string) (func(), error) { return nil, errors.ErrUnsupported }
+func documents() string                             { return "" }
+func hasKey(string) bool                            { return false }
+func exportKey(string) ([]byte, error)              { return nil, errors.ErrUnsupported }
+func importKey([]byte, []string) error              { return errors.ErrUnsupported }
 func installedPrograms() map[string]Program         { return nil }
 func drives() []string                              { return []string{"/"} }
 func openWindow(url string) error                   { return openPath(url) }

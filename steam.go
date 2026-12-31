@@ -118,6 +118,7 @@ func (l *Library) startCovers() {
 		l.mu.Lock()
 		l.covers = Progress{}
 		l.mu.Unlock()
+		l.lookForSaves()
 	}()
 }
 

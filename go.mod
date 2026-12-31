@@ -7,6 +7,7 @@ require (
 	github.com/klauspost/compress v1.21.0
 	github.com/nwaples/rardecode/v2 v2.4.7
 	github.com/ulikunitz/xz v0.5.18
+	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
 )

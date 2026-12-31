@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => JSON.parse(localStorage.getItem(k) ?? JSON.stringify(d)), set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
-const S = { rev: 0, games: [], settings: null, jobs: [], scan: {}, covers: {}, offline: [], filter: 'all', query: '', picked: [], open: null, view: store.get('view', 'spines'), sort: store.get('sort', 'title') };
+const S = { rev: 0, games: [], settings: null, jobs: [], scan: {}, covers: {}, saving: {}, offline: [], filter: 'all', query: '', picked: [], open: null, view: store.get('view', 'spines'), sort: store.get('sort', 'title') };
 
 // h builds an element. Strings become text, so nothing from a file name or from Steam is ever read as HTML.
 function h(tag, props, ...kids) {
@@ -101,7 +101,7 @@ const trouble = g => Object.values(reasons).some(([, , why]) => why(g));
 const filters = {
   all: ['All', () => true], ready: ['Ready to play', ready],
   windows: ['Windows', g => systems(g).includes('windows')], linux: ['Linux', g => systems(g).includes('linux')], mac: ['Mac', g => systems(g).includes('mac')],
-  older: ['Newer on the drive', older], double: ['Duplicates', g => doubles(g).length > 0], look: ['Needs a look', trouble], adult: ['18+', g => g.adult], hidden: ['Hidden', gone],
+  saves: ['Has saves', g => !!g.saves], older: ['Newer on the drive', older], double: ['Duplicates', g => doubles(g).length > 0], look: ['Needs a look', trouble], adult: ['18+', g => g.adult], hidden: ['Hidden', gone],
 };
 const apart18 = () => store.get('apart18', true); // adult games stay out of the other lists
 const passes = k => g => gone(g) === (k === 'hidden') && (!g.adult || k === 'adult' || k === 'hidden' || !apart18()) && filters[k][1](g);
@@ -132,15 +132,17 @@ function front(g) {
     url && h('img', { alt: '', loading: shape ? 'eager' : 'lazy', decoding: shape ? 'sync' : 'auto', className: shape || '', onload: shaped, src: url }));
 }
 const badge = g => doubles(g).length > 0 && h('em', { title: `${doubles(g).length} copies on the drive` }, '×' + doubles(g).length);
+const saveNote = ({ count, changed, backups }) => [!count ? 'No saves on this computer' : changed ? `${plural(count, 'save file')} on this computer, last changed on ${day(changed)}` : 'Has saves in the Windows registry', backups && plural(backups, 'backup')].filter(Boolean).join('. ') + '.';
+const badges = g => [badge(g), g.saves && h('em', { className: 'saves', title: saveNote(g.saves) })];
 function spine(g) {
   const c = tint(g), gb = lead(g).unpacked / 2 ** 30, w = Math.round(Math.min(74, 25 + 9 * Math.log2(1 + gb)));
   return h('div', { className: `spine${w < 32 ? ' thin' : w > 43 ? ' wide' : ''}${g.copies.every(x => x.offline) ? ' off' : ''}${lead(g).problem ? ' bad' : ''}` },
     h('button', { style: { '--c': c, '--on': on(c), '--w': w + 'px', '--h': 206 + hash(g.key) % 4 * 8 + 'px' }, title: g.title, onclick: e => take(g, e.currentTarget, 'spine'), 'data-key': g.key },
-      h('i', {}, systems(g).map(o => osShort[o]).join(w > 52 ? '+' : ' ').slice(0, w > 52 ? 11 : 3) || (isDisc(lead(g)) ? 'ISO' : '?')), badge(g), h('b', {}, g.title), h('s', {}, size(packedSize(g)).replace(/ (.).*/, '$1'))));
+      h('i', {}, systems(g).map(o => osShort[o]).join(w > 52 ? '+' : ' ').slice(0, w > 52 ? 11 : 3) || (isDisc(lead(g)) ? 'ISO' : '?')), badges(g), h('b', {}, g.title), h('s', {}, size(packedSize(g)).replace(/ (.).*/, '$1'))));
 }
 function coverCase(g, big) {
   const a = big && action(g);
-  return h('div', { className: 'case' }, h('button', { className: 'front', 'aria-label': g.title, onclick: e => take(g, e.currentTarget, ready(g) ? 'case' : 'cover'), 'data-key': g.key }, front(g), badge(g)),
+  return h('div', { className: 'case' }, h('button', { className: 'front', 'aria-label': g.title + (g.saves ? ', has saves' : ''), onclick: e => take(g, e.currentTarget, ready(g) ? 'case' : 'cover'), 'data-key': g.key }, front(g), h('span', { className: 'marks' }, badges(g))),
     h('div', { className: 'name', title: g.title }, g.title),
     h('div', { className: 'sub' }, big ? played(g.played) : size(packedSize(g))),
     big && h('div', { className: older(g) ? 'sub bad-text' : 'sub' }, older(g) ? `Drive has ${ver(g.compare.newest).toLowerCase()}` : g.compare.have ? ver(g.compare.have) : 'Version unknown'),
@@ -223,6 +225,10 @@ function draw() {
   const heading = (id, name, note = '') => { const e = keep(id, () => h('h2', {}, name, h('small', {}))); e.lastChild.textContent = note; return e; };
   if (S.filter === 'adult') parts.push(keep('apart18', () => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: apart18(), onchange: e => { store.set('apart18', e.target.checked); draw(); } }), 'Keep these games out of all other lists',
     h('small', {}, 'Steam labels adult-only games. For others, right-click a game to add or remove it here.'))));
+  if (S.filter === 'saves') {
+    const n = S.games.filter(hasSaves).length;
+    if (n) parts.push(box('save-all', 'div', 'save-all', [h('button', { disabled: S.saving.active, onclick: backUpAll }, 'Back up all saves…'), h('span', { className: 'why' }, `${plural(n, 'game')} on this computer. Open a game to see its save folders and backups.`)]));
+  }
   if (S.filter === 'look') for (const [k, [name, hint, why]] of Object.entries(reasons)) {
     const some = list.filter(why);
     if (some.length) parts.push(box('look ' + k, 'section', '', [heading('look-title ' + k, name, plural(some.length, 'game')), keep('look-hint ' + k, () => h('p', { className: 'why' }, hint)),
@@ -277,6 +283,7 @@ function drawNotice() {
   if (S.offline.length) t.push(`${S.offline.join(', ')} can't be reached. Unpacked games still work.`);
   if (S.scan.active) t.push(`Reading your library: ${S.scan.done} of ${plural(S.scan.total, 'release')}.${S.scan.note ? ` Now on ${S.scan.note}${S.scan.for > 9 ? `, for ${S.scan.for > 99 ? Math.round(S.scan.for / 60) + ' min' : S.scan.for + ' s'}` : ''}.` : ''}`);
   else if (S.covers.active) t.push(`Finding covers on Steam: ${S.covers.done} of ${S.covers.total}`);
+  if (S.saving.active) t.push(`Backing up saves: ${S.saving.done} of ${plural(S.saving.total, 'game')}.`);
   if ($('notice').textContent !== t.join(' ')) $('notice').textContent = t.join(' ');
   $('rescan').disabled = S.scan.active;
 }
@@ -375,6 +382,7 @@ function show(key) {
     compareLine(g), explain(c), look && steam,
     pcRows.length > 0 && h('div', {}, h('h3', {}, 'On this computer'), pcRows.map(x => pcRow(x, x !== c, apart(g, x)))),
     h('div', {}, h('h3', {}, driveRows.length > 1 ? `On the drive, ${driveRows.length} copies` : 'On the drive'), driveRows.length ? driveRows.map(x => copyRow(x, x === c ? 0 : 1, apart(g, x))) : h('p', { className: 'why' }, 'No copy of this game was found on the drive.')),
+    savesPart(g),
     h('form', { onsubmit: e => e.preventDefault() },
       isLocal(c) && h('label', {}, 'Installed version', h('div', { className: 'row' }, version, h('button', { type: 'button', onclick: attempt(async () => { await post('edit', { id: c.id, version: version.value }); version.blur(); }) }, 'Save')), h('small', {}, 'Fill this in when Attic guessed wrong or could not tell.')),
       !isDisc(c) ? h('label', {}, 'Starts with', pick) : h('label', {}, 'Installed game', pick)),
@@ -407,6 +415,49 @@ function copyRow(c, i, extra) {
       h('button', { onclick: attempt(() => post('open', { id: c.id, what: 'source' })), disabled: c.offline }, 'Show in folder'),
       c.capsule && !c.dir && h('button', { onclick: attempt(() => post('open', { id: c.id, what: 'saves' })) }, 'Show kept files'),
       c.source === 'archive' && h('button', { disabled: busy || c.offline, onclick: attempt(() => post('check', { id: c.id })), title: 'Reads the whole archive and compares every checksum' }, 'Check for damage'), extra));
+}
+
+// ---- saves ----
+const hasSaves = g => g.saves?.count > 0;
+const moment = t => new Date(t * 1000).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+async function backUp(games) {
+  const r = await post('backup', { ids: games.map(g => lead(g).id) }), one = games.length === 1;
+  if (one && r.failed.length) throw new Error(r.failed[0]);
+  ask(one ? r.made ? 'Backed up' : 'Already backed up' : 'Backups are done', [
+    h('p', {}, one ? r.made ? `The saves of ${games[0].title} are copied.` : 'The newest backup has the same files.' : r.made || r.failed.length ? `Backed up ${plural(r.made, 'game')}.${r.same ? ` ${r.same} had not changed since the last backup.` : ''}` : 'Nothing has changed since the last backup.'),
+    r.failed.length > 0 && h('p', { className: 'bad-text' }, `${plural(r.failed.length, 'game')} could not be backed up:`), r.failed.length > 0 && h('div', { className: 'list' }, r.failed.map(x => h('div', {}, x)))]);
+}
+function backUpAll() {
+  const all = S.games.filter(hasSaves), out = all.filter(g => !passes('saves')(g)).length;
+  ask('Back up all saves?', [h('p', {}, `Attic copies the saves of ${plural(all.length, 'game')} (${size(all.reduce((a, g) => a + g.saves.size, 0))}) to ${S.settings.backups}. Games that have not changed since their last backup are skipped.`),
+    out > 0 && h('p', {}, `That includes ${plural(out, 'game')} from the 18+ or hidden list.`), h('p', { className: 'why' }, 'You can choose another folder in Settings.')], 'Back up', () => backUp(all));
+}
+// What is on the disk is asked for each time the page of a game is drawn. The last answer stays until the new one is there.
+const seenSaves = new Map();
+function savesPart(g) {
+  const part = h('div', {}), id = lead(g).id, act = f => attempt(async () => { await f(); await load(); });
+  const load = async () => {
+    const r = await fetch('/api/saves?id=' + id), s = await r.json();
+    if (!r.ok) throw new Error(s.error);
+    if (JSON.stringify(s) !== JSON.stringify(seenSaves.get(g.key))) { seenSaves.set(g.key, s); fill(); }
+  };
+  const row = p => h('div', { className: 'copy' }, h('div', { className: 'path' }, p.dir), h('div', { className: 'facts' }, p.registry ? 'In the Windows registry' : `${plural(p.count, 'file')}, ${size(p.size)}, last changed on ${day(p.changed)}`),
+    !p.registry && h('div', { className: 'actions' }, h('button', { onclick: attempt(() => post('opensaves', { id, dir: p.dir })) }, 'Show in folder')));
+  const putBackSaves = b => () => ask('Put these saves back?', [h('p', {}, `The saves from ${moment(b.made)} replace the ones on this computer.`), h('p', {}, 'Attic backs up the current ones first, so you can go back to them.')], 'Put back', act(() => post('putback', { id, name: b.name })));
+  const fill = () => {
+    const s = seenSaves.get(g.key);
+    part.replaceChildren(...[h('h3', {}, 'Saves'), s && !s.places.length && h('p', { className: 'why' }, s.picked ? `There is nothing in ${s.picked}.` : 'Attic found no saves of this game on this computer. If you know where they are, choose the folder.'),
+      ...(s?.places || []).map(row),
+      s && h('div', { className: 'actions save-actions' }, s.places.length > 0 && h('button', { onclick: act(() => backUp([g])) }, 'Back up now'),
+        h('button', { onclick: () => browse(s.picked || s.places.find(p => !p.registry)?.dir || '', act(dir => post('picksaves', { id, dir }))) }, 'Choose the save folder…'),
+        s.picked && h('button', { onclick: act(() => post('picksaves', { id, dir: '' })) }, 'Find it automatically')),
+      s?.backups.length > 0 && h('div', { className: 'copy' }, h('div', { className: 'path' }, plural(s.backups.length, 'backup')), h('div', { className: 'facts' }, s.dir),
+        h('div', { className: 'list backups' }, s.backups.map(b => h('div', {}, h('span', {}, `${moment(b.made)}, ${size(b.size)}`), h('button', { onclick: putBackSaves(b) }, 'Put back…')))),
+        h('div', { className: 'actions' }, h('button', { onclick: attempt(() => post('opensaves', { id })) }, 'Show in folder')))].filter(Boolean));
+  };
+  fill();
+  load().catch(e => part.append(h('p', { className: 'bad-text' }, sentence(e.message))));
+  return part;
 }
 
 // ---- taking a game off the shelf ----
@@ -536,6 +587,7 @@ function gameMenu(g, inPanel) {
     { label: 'Copy the folder path', run: attempt(() => navigator.clipboard.writeText(c.dir || c.path)) },
     '-',
     packed && { label: 'Check the archive for damage', run: S.jobs.some(j => j.copy === packed.id && j.state !== 'failed') ? null : attempt(() => post('check', { id: packed.id })) },
+    hasSaves(g) && { label: 'Back up its saves', run: attempt(() => backUp([g])) },
     { label: 'Edit title, cover and details…', run: () => editDetails(g) },
     S.settings.steam && { label: 'Search the stores for it…', run: () => findInStores(g) },
     g.meta?.appid && !mixed(g) && { label: `Remove the ${storeName(g.meta)} match`, note: g.meta.name, run: unmatch(c) },
@@ -675,7 +727,7 @@ async function browse(path, done, files) {
 
 function settingsForm(label, done) {
   const s = S.settings;
-  const roots = h('div', { className: 'rows' }), shelf = h('input', { value: s.shelf, required: true });
+  const roots = h('div', { className: 'rows' }), shelf = h('input', { value: s.shelf, required: true }), backups = h('input', { value: s.backups, required: true });
   const limit = h('input', { type: 'number', min: 0, value: s.limitGB || '', placeholder: 'No limit' }), steam = h('input', { type: 'checkbox', checked: s.steam }), motion = h('input', { type: 'checkbox', checked: !still() });
   const error = h('p', { className: 'bad-text', role: 'alert' });
   const finder = (input, from = '') => h('button', { type: 'button', onclick: () => browse(input.value || from, p => { input.value = p; }) }, 'Browse');
@@ -698,12 +750,13 @@ function settingsForm(label, done) {
   return h('form', { onsubmit: async e => {
     e.preventDefault();
     error.textContent = '';
-    try { await post('settings', { settings: { roots: listed(roots), ignore: listed(ignore), shelf: shelf.value, limitGB: Number(limit.value) || 0, steam: steam.checked } }); setMotion(motion.checked); done?.(); } catch (x) { error.textContent = x.message; }
+    try { await post('settings', { settings: { roots: listed(roots), ignore: listed(ignore), shelf: shelf.value, backups: backups.value, limitGB: Number(limit.value) || 0, steam: steam.checked } }); setMotion(motion.checked); done?.(); } catch (x) { error.textContent = x.message; }
   } },
     h('div', { className: 'field', role: 'group', 'aria-label': 'Games on your drive' }, 'Games on your drive', roots, more, h('small', {}, 'Network drives work. Attic never changes anything in these folders.')),
     done && h('div', { className: 'field', role: 'group', 'aria-label': 'Folders to ignore' }, 'Folders to ignore', ignore, moreIgnored, h('small', {}, 'Attic doesn’t look in these, on the drive or on this computer. You can also right-click a game and ignore its folder.')),
     h('label', {}, 'Games on this computer', h('div', { className: 'row' }, shelf, finder(shelf)), h('small', {}, 'Attic lists what is installed here and unpacks games to it. Most installers will suggest it too. It can’t be inside a folder above.')),
     h('label', {}, 'Use at most this many GB for unpacked games', limit, h('small', {}, 'When it is full, Attic offers to pack away what you played longest ago.')),
+    done && h('label', {}, 'Backups of saves', h('div', { className: 'row' }, backups, finder(backups)), h('small', {}, 'Another drive is safest. Backups made before stay where they are. Attic knows where games keep their saves from the ', site('https://github.com/mtkennerly/ludusavi-manifest', 'Ludusavi list'), ', made from PCGamingWiki. It downloads the whole list, so nobody learns which games you have.')),
     h('label', { className: 'check' }, steam, 'Get titles, covers and descriptions from Steam', h('small', {}, 'Sends the cleaned-up titles to the Steam store search, and nothing else. The other stores are asked only when you search there.')),
     done && h('label', { className: 'check' }, motion, 'Animate games when I open and close them', h('small', {}, 'Plays even when animation effects are switched off in Windows.')),
     done && h('p', { className: 'hint' }, 'Press ? on the shelf to see the keyboard shortcuts.'),
@@ -839,7 +892,7 @@ async function poll() {
     drawJobs();
     if (changed) draw();
     if (s.games && !s.covers.active) learnTints();
-    if (s.jobs.some(j => j.state !== 'failed') || s.scan.active) wait = 800;
+    if (s.jobs.some(j => j.state !== 'failed') || s.scan.active || s.saving.active) wait = 800;
   } catch (e) {
     console.error(e);
     $('notice').textContent = S.update?.busy ? 'The new version of Attic is starting.' : 'Attic has closed. Start it again from its icon, and this page will reconnect.';
