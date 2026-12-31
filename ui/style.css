@@ -78,7 +78,9 @@ section > h2 small { font: 400 14px Text, sans-serif; color: var(--muted); margi
 
 .spine em, .case em { font: 700 12px/16px Spine, sans-serif; background: #fff; color: #15191b; border-radius: 8px; padding: 0 5px; margin-top: 5px; box-shadow: 0 0 0 1px rgb(0 0 0 / .25) }
 .case .front { position: relative }
-.marks { position: absolute; top: 28px; right: 6px; display: flex; flex-direction: column; align-items: end; gap: 5px }
+.marks { position: absolute; inset: 6px 6px auto; display: flex }
+.marks .saves { margin-left: auto }
+.cover:not(:has(.tall)) + .marks { top: 28px } /* below the name of the system */
 .case em { margin: 0; font-size: 14px; line-height: 20px; border-radius: 10px; padding: 0 8px }
 .saves::before { content: ''; display: inline-block; width: 12px; height: 12px; vertical-align: -1px; background: currentcolor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill-rule='evenodd' d='M1 0h8l3 3v8a1 1 0 0 1-1 1H1a1 1 0 0 1-1-1V1a1 1 0 0 1 1-1zm2 1v3h5V1zm3 .5h1.200v2H6zM2.500 6.500V11h7V6.500z'/%3E%3C/svg%3E") }
 .case .saves::before { width: 14px; height: 14px; vertical-align: -2px }
